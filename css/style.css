@@ -491,3 +491,9 @@ body.remote .view { padding: 14px 12px 40px; }
 .team.mini-row .t-name b { cursor: pointer; }
 .team.mini-row .t-name small { opacity: .7; }
 .placed { margin: 10px auto; padding: 10px 14px; border-radius: 14px; background: color-mix(in srgb, var(--c) 18%, transparent); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); font-size: 17px; }
+
+/* Conseil des sages : « Qui est … ? » */
+.ch-story { margin-top: 10px; font-size: 13.5px; }
+.ch-story summary { cursor: pointer; font-weight: 700; color: var(--gold, #F4B400); }
+.ch-story ul { margin: 8px 0 0; padding-left: 18px; line-height: 1.6; }
+.ch-story li span { color: #C9D3F0; }

@@ -197,7 +197,7 @@ const NET = {
       s.title = r.type === 'tribunal' ? `${it.title} — ${it.qs[0]}` : (it.q || it.s);
       if (r.type === 'dilemme') s.options = it.o;
       if (r.type === 'tribunal') s.roles = { acc: r.acc, def: r.def };
-      if (r.type === 'conseil' && m.team >= 0 && game.teams[m.team]) { const ch = CHARACTERS.find(c => c.id === charOf(r, m.team)); s.char = { name: ch.name, icon: ch.icon, traits: ch.traits, quote: ch.quote, qref: ch.qref }; }
+      if (r.type === 'conseil' && m.team >= 0 && game.teams[m.team]) { const ch = CHARACTERS.find(c => c.id === charOf(r, m.team)); s.char = { name: ch.name, icon: ch.icon, traits: ch.traits, quote: ch.quote, qref: ch.qref, ctx: ch.ctx, story: ch.story }; }
       if (ph.k === 'enrich') s.refs = it.refs;
       const v = this.voteDef(r);
       if (v) { s.vote = { ...v }; s.myVote = v.team ? r.choices[m.team] : (r.netVotes && r.netVotes[v.key] ? r.netVotes[v.key][m.cid] : undefined); }
@@ -374,7 +374,7 @@ function joinLive() {
       h += `<div class="card"><div class="soft">${esc(s.phaseLabel)}</div><div class="j-q">${esc(s.title)}</div>`;
       if (s.options && (s.phase === 'intro' || !s.vote)) h += `<ol class="j-list" type="A">${s.options.map(o => `<li>${esc(o)}</li>`).join('')}</ol>`;
       if (s.roles && myT) h += `<div class="tag">${you.team === s.roles.acc ? (s.solo ? '⚖️ Tu accuses' : '⚖️ Ton équipe accuse') : you.team === s.roles.def ? (s.solo ? '🛡️ Tu défends' : '🛡️ Ton équipe défend') : (s.solo ? '👥 Tu fais partie du jury' : '👥 Ton équipe fait partie du jury')}</div>`;
-      if (s.char) h += `<div class="char" style="--c:${myT.color};margin-top:12px"><div class="ch-top"><span>${s.char.icon}</span><div><b>Tu parles comme ${esc(s.char.name)}</b><small>${esc(s.char.traits)}</small></div></div><q>${esc(s.char.quote)}</q><p>${refLink(s.char.qref)}</p></div>`;
+      if (s.char) h += `<div class="char" style="--c:${myT.color};margin-top:12px"><div class="ch-top"><span>${s.char.icon}</span><div><b>Tu parles comme ${esc(s.char.name)}</b><small>${esc(s.char.traits)}</small></div></div><q>${esc(s.char.quote)}</q><p>${refLink(s.char.qref)}${s.char.ctx ? ' · ' + esc(s.char.ctx) : ''}</p>${charStoryHTML(s.char, true)}</div>`;
       h += `</div>`;
       if (s.speaker != null) { const sp = s.teams[s.speaker]; h += `<div class="speaker" style="--c:${sp.color}"><span class="big-emo">${sp.emoji}</span><div><small>🎙️ A la parole</small><b>${s.speaker === you.team ? (s.solo ? 'À toi !' : 'Ton équipe !') : esc(sp.name)}</b></div></div>`; }
       if (s.vote && !mc) {

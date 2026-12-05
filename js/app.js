@@ -860,7 +860,7 @@ VIEWS.settings = () => (BIBLE.versions || BIBLE.loadVersions().then(() => { if (
       <div class="row"><button class="btn" data-act="exportData">⬇️ Sauvegarder</button><label class="btn" style="cursor:pointer">⬆️ Restaurer<input type="file" accept="application/json" data-import hidden></label></div>
       <div class="row" style="margin-top:14px"><button class="btn red small" data-act="resetProfile">Réinitialiser mon profil solo</button><button class="btn red small" data-act="resetAll">Tout effacer</button></div>
       <h3 style="margin-top:20px">🌐 Adresse publique de l’application</h3>
-      <input class="input" data-publicurl value="${esc(settings.publicUrl || '')}" placeholder="https://…/bibletalk-arena/" inputmode="url">
+      <input class="input" data-publicurl value="${esc(settings.publicUrl || '')}" placeholder="https://bibletalk-arena.github.io/" inputmode="url">
       <p class="soft" style="margin:6px 0 0">Utilisée dans le QR code des téléphones. Laissez vide pour utiliser l’adresse actuelle (${esc(location.origin === 'null' ? 'fichier local' : location.origin)}).</p>
       <h3 style="margin-top:20px">📱 Installer l’application</h3><p class="soft" style="margin:0">Hébergée sur un site (https), l’application peut s’installer sur téléphone, tablette ou ordinateur via « Ajouter à l’écran d’accueil » et fonctionne ensuite hors ligne, idéal pour les camps.</p>
     </div>

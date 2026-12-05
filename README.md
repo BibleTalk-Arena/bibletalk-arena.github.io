@@ -20,6 +20,10 @@ Le fichier `netlify.toml` est déjà prêt (aucun build).
 
 ## Publier sur GitHub Pages
 
+Version en ligne : **https://bibletalk-arena.github.io/** (dépôt `BibleTalk-Arena/bibletalk-arena.github.io`).
+
+Pour une nouvelle installation :
+
 1. Créer un dépôt (par exemple `bibletalk-arena`) et y envoyer le contenu du dossier.
 2. Dans le dépôt : **Settings → Pages → Build and deployment → Deploy from a branch**, branche `main`, dossier `/ (root)`.
 3. L'application sera en ligne sur `https://<compte>.github.io/bibletalk-arena/`.

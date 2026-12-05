@@ -100,7 +100,7 @@ const NET = {
     } else if (role === 'player') {
       const n = game.teams.length, wanted = game.opts.choose ? Number(d.team) : -1;
       if (m && m.role === 'player') { const pl = game.teams[m.team]?.players, ix = pl ? pl.indexOf(m.name) : -1; if (ix >= 0) pl.splice(ix, 1); }
-      else if (game.teams.reduce((s, t) => s + t.players.length, 0) >= game.max) return fail('La salle est complète.');
+      else if (isFull(game.teams.reduce((s, t) => s + t.players.length, 0))) return fail('La salle est complète.');
       let team = wanted >= 0 && wanted < n ? wanted : (m && m.role === 'player' && m.team < n ? m.team : this.leastFilled());
       let nm = name, k = 2; while (game.teams.some(t => t.players.includes(nm))) nm = name + ' ' + (k++);
       game.teams[team].players.push(nm);

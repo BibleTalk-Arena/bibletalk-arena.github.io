@@ -29,11 +29,15 @@ const saveCustom = () => store.set('custom', custom);
 let game = store.get('game', null);
 let battle = null;
 let view = 'home';
-let libTab = 'debat', libAge = 'all';
+let libTab = 'debat', libAge = 'all', libQBy = 'theme';
 let customKind = 'debat';
-const defDraft = () => ({ name: 'Soirée Jeunesse', host: '', cat: 'all', diff: 'inter', time: 30, teams: ['daniel', 'esther', 'joseph', 'paul'], rounds: ['quiz', 'debat', 'tribunal', 'verset'], nq: 8, nv: 3, max: 50, mode: 'team', age: 'mix', opts: { live: true, speed: true, cards: true, choose: false } });
+const defDraft = () => ({ name: 'Soirée Jeunesse', host: '', cat: 'all', diff: 'inter', time: 30, teams: ['daniel', 'esther', 'joseph', 'paul'], rounds: ['quiz', 'debat', 'tribunal', 'verset'], nq: 8, nv: 3, max: 0, maxV: 2, mode: 'team', age: 'mix', opts: { live: true, speed: true, cards: true, choose: false } });
 let draft = Object.assign(defDraft(), store.get('draft', {}));
 draft.opts = Object.assign(defDraft().opts, draft.opts);
+if (draft.maxV !== 2) { draft.max = 0; draft.maxV = 2; } // joueurs illimités par défaut
+// Capacité : 0 = illimitée
+const isFull = n => game.max > 0 && n >= game.max;
+const capLabel = m => m > 0 ? m + ' joueurs' : '♾️ Illimité';
 const saveDraft = () => store.set('draft', draft);
 
 /* ================= Définitions de jeu ================= */
@@ -184,7 +188,7 @@ function pickItem(type) {
 }
 function pickVerses(n) { const ids = []; for (let i = 0; i < n; i++) ids.push(pickItem('verset')); return ids; }
 function pickQuestions(n, exclude = []) {
-  const ws = CATS[game.cat].worlds, base = QUESTIONS.filter(q => ws.includes(q.w));
+  const base = QUESTIONS.filter(q => inCat(q, game.cat));
   // Niveaux de questions selon la tranche d'âge et la difficulté ; à défaut, les niveaux les plus proches
   const lv = ageLevels(game.age, game.diff), okDiff = q => lv.includes(q.d), dist = q => Math.min(...lv.map(l => Math.abs(l - q.d)));
   const notUsed = q => !game.used.includes(q.id) && !exclude.includes(q.id);
@@ -203,7 +207,7 @@ function newEntry(id, name, emoji, color) { return { id, name, emoji, color, sco
 // Mode individuel : chaque joueur est une « entrée » du classement (comme une équipe d'une personne)
 function addSoloPlayer(name) {
   name = String(name || '').trim().slice(0, 30); if (!name) return -1;
-  if (game.teams.length >= game.max) { toast('Nombre maximum de joueurs atteint'); return -1; }
+  if (isFull(game.teams.length)) { toast('Nombre maximum de joueurs atteint'); return -1; }
   let nm = name, k = 2; while (game.teams.some(t => t.name === nm)) nm = name + ' ' + (k++);
   const i = game.teams.length, e = newEntry('p' + Date.now().toString(36) + i, nm, SOLO_EMOJI[i % SOLO_EMOJI.length], SOLO_COLORS[i % SOLO_COLORS.length]);
   e.players = [nm]; game.teams.push(e); return i;
@@ -395,7 +399,8 @@ VIEWS.create = () => {
         <div class="mode-pick">${Object.entries(TYPES).map(([k, t]) => { const i = d.rounds.indexOf(k); return `<button class="${i >= 0 ? 'on' : ''}" data-act="draftRound" data-t="${k}">${i >= 0 ? `<span class="ord">${i + 1}</span>` : ''}<span style="font-size:22px">${t.icon}</span><b>${t.name}</b><small>≈ ${t.est({ ...d })} min</small></button>`; }).join('')}</div>
       </div>
       <div class="field"><span class="lbl">🎂 Tranche d’âge <small>— les questions, les sujets et le temps de réponse s’adaptent</small></span><div class="chips">${AGES.map(a => `<button class="chip ${d.age === a.id ? 'on' : ''}" data-act="draft" data-k="age" data-val="${a.id}">${a.icon} ${a.name}</button>`).join('')}</div><p class="soft" style="margin:8px 0 0">${esc(ageOf(d.age).desc)}</p></div>
-      <div class="field"><span class="lbl">📚 Catégorie des questions</span><div class="chips">${Object.entries(CATS).map(([k, c]) => `<button class="chip ${d.cat === k ? 'on' : ''}" data-act="draft" data-k="cat" data-val="${k}">${c.name}</button>`).join('')}</div></div>
+      <div class="field"><span class="lbl">📚 Questions — par partie de la Bible</span><div class="chips">${Object.entries(CATS).map(([k, c]) => `<button class="chip ${d.cat === k ? 'on' : ''}" data-act="draft" data-k="cat" data-val="${k}">${c.name}</button>`).join('')}</div></div>
+      <div class="field"><span class="lbl">🎯 … ou par thème</span><div class="chips">${QTHEMES.map(t => `<button class="chip ${d.cat === 'th:' + t.id ? 'on' : ''}" data-act="draft" data-k="cat" data-val="th:${t.id}">${t.icon} ${t.name} <small>${questionsOfTheme(t.id).length}</small></button>`).join('')}</div></div>
       <div class="field"><span class="lbl">🎯 Difficulté</span><div class="chips">${[['debutant', '🟢 Débutant'], ['inter', '🟡 Intermédiaire'], ['expert', '🔴 Expert']].map(([k, l]) => `<button class="chip ${d.diff === k ? 'on' : ''}" data-act="draft" data-k="diff" data-val="${k}">${l}</button>`).join('')}</div></div>
       <div class="grid2">
         <div class="field"><span class="lbl">⏱ Temps par question</span><div class="chips">${[15, 30, 45, 60].map(s => `<button class="chip ${d.time === s ? 'on' : ''}" data-act="draft" data-k="time" data-val="${s}" data-num="1">${s} s</button>`).join('')}</div></div>
@@ -407,7 +412,7 @@ VIEWS.create = () => {
         <button class="toggle ${d.opts.choose ? 'on' : ''}" data-act="draftOpt" data-k="choose" style="margin-top:10px"><span class="sw"></span>Laisser les joueurs choisir leur équipe (sinon : répartition au hasard via QR code)</button></div>`}
       <div class="grid2">
         <div class="field"><span class="lbl">🔍 Versets mystère</span><div class="chips">${[3, 5].map(s => `<button class="chip ${d.nv === s ? 'on' : ''}" data-act="draft" data-k="nv" data-val="${s}" data-num="1">${s} versets</button>`).join('')}</div></div>
-        <div class="field"><span class="lbl">👤 Nombre max de joueurs</span><div class="stepper"><button data-act="draftMax" data-d="-5">−</button><span>${d.max} joueurs</span><button data-act="draftMax" data-d="5">+</button></div></div>
+        <div class="field"><span class="lbl">👤 Nombre de joueurs</span><div class="chips">${[0, 20, 50, 100, 200].map(m => `<button class="chip ${d.max === m ? 'on' : ''}" data-act="draft" data-k="max" data-val="${m}" data-num="1">${m ? 'max ' + m : '♾️ Illimité'}</button>`).join('')}</div></div>
       </div>
       <div class="field"><span class="lbl">⚙️ Options</span>
         ${[['live', 'Classement en direct (les équipes se réordonnent)'], ['speed', 'Bonus rapidité au buzzer (jusqu’à +50)'], ['cards', 'Cartes spéciales : Salomon, Paul, Esther, Daniel']].map(([k, l]) => `<button class="toggle ${d.opts[k] ? 'on' : ''}" data-act="draftOpt" data-k="${k}"><span class="sw"></span>${l}</button>`).join('')}
@@ -421,9 +426,9 @@ VIEWS.create = () => {
         <li><span>Manches</span><b>${d.rounds.map(t => TYPES[t].icon).join(' ') || '—'}</b></li>
         <li><span>Durée estimée</span><b>≈ ${est} min</b></li>
         <li><span>Âge</span><b>${ageOf(d.age).icon} ${ageOf(d.age).short}</b></li>
-        <li><span>Catégorie</span><b>${CATS[d.cat].name}</b></li>
+        <li><span>Catégorie</span><b>${catName(d.cat)}</b></li>
         <li><span>Mode</span><b>${d.mode === 'solo' ? '🙋 Individuel' : '👥 ' + d.teams.map(id => TEAMS.find(t => t.id === id).emoji).join(' ')}</b></li>
-        <li><span>Capacité</span><b>${d.max} joueurs</b></li>
+        <li><span>Capacité</span><b>${capLabel(d.max)}</b></li>
       </ul>
       <button class="btn gold big" style="width:100%" data-act="createRoom">🚀 Créer la salle</button>
       <p class="soft" style="margin-bottom:0">Astuce : branchez l’ordinateur au vidéoprojecteur et activez le mode projection ⛶ pendant la partie.</p>
@@ -453,7 +458,7 @@ VIEWS.lobby = () => {
     ${typeof NET !== 'undefined' ? NET.lobbyCard() : ''}
     </div>
     ${isSolo() ? soloPlayersHTML(total) : `<div class="card">
-      <div class="row"><h3 style="margin:0">Joueurs connectés (${total} / ${game.max})</h3><span class="sp"></span><span class="soft">Facultatif</span></div>
+      <div class="row"><h3 style="margin:0">Joueurs connectés (${total}${game.max ? ' / ' + game.max : ''})</h3><span class="sp"></span><span class="soft">Facultatif</span></div>
       <textarea id="bulk" class="input" style="margin-top:12px" placeholder="Collez les prénoms des joueurs, un par ligne…"></textarea>
       <div class="row" style="margin-top:8px"><button class="btn small blue" data-act="distribute">🎲 Répartir au hasard dans les équipes</button><button class="btn small ghost" data-act="clearPlayers">Vider</button></div>
       <div class="teams-grid">${game.teams.map((t, i) => `
@@ -468,7 +473,7 @@ VIEWS.lobby = () => {
 };
 function soloPlayersHTML(total) {
   return `<div class="card">
-    <div class="row"><h3 style="margin:0">Joueurs (${total} / ${game.max})</h3><span class="sp"></span><span class="soft">${total < 2 ? 'Au moins 2 joueurs' : ''}</span></div>
+    <div class="row"><h3 style="margin:0">Joueurs (${total}${game.max ? ' / ' + game.max : ''})</h3><span class="sp"></span><span class="soft">${total < 2 ? 'Au moins 2 joueurs' : ''}</span></div>
     <textarea id="bulk" class="input" style="margin-top:12px" placeholder="Collez les prénoms des joueurs, un par ligne…"></textarea>
     <div class="row" style="margin-top:8px"><button class="btn small blue" data-act="distribute">➕ Ajouter ces joueurs</button><button class="btn small ghost" data-act="clearPlayers">Vider</button></div>
     <input class="input" style="margin-top:10px" data-addplayer="solo" placeholder="Ajouter un joueur + Entrée" maxlength="30">
@@ -662,18 +667,20 @@ VIEWS.end = () => {
 /* ================= Solo ================= */
 function dailyWorld() { return WORLDS[dayIndex() % WORLDS.length]; }
 function dailyState() { if (P.daily.date !== todayKey()) P.daily = { date: todayKey(), count: 0, done: false }; return P.daily; }
-const worldOf = id => id === 'mix' ? MIX_WORLD : WORLDS.find(w => w.id === id);
+const worldOf = id => id === 'mix' ? MIX_WORLD : id.startsWith('th:') ? qthemeOf(id.slice(3)) : WORLDS.find(w => w.id === id);
 const starsOf = st => !st?.won ? '' : st.best >= 75 ? '★★★' : st.best >= 40 ? '★★☆' : '★☆☆';
 
 VIEWS.map = () => `
   <div class="page-head"><span class="eyebrow">Mode carrière</span><h1>🗺️ L’aventure biblique</h1><p>Traverse la Bible monde après monde. Chaque bonne réponse inflige un coup critique au boss ; chaque erreur te coûte des points de vie. Gagne de l’XP et des pièces d’or pour monter en grade.</p></div>
   <div class="field" style="margin-bottom:14px"><span class="lbl">🎂 Mon âge <small>— les questions s’adaptent</small></span><div class="chips">${AGES.map(a => `<button class="chip ${P.age === a.id ? 'on' : ''}" data-act="setAge" data-val="${a.id}">${a.icon} ${a.short}</button>`).join('')}</div></div>
   <div class="row" style="margin-bottom:18px"><button class="btn blue" data-act="battle" data-w="mix">⚡ Combat rapide</button><span class="soft">Questions mélangées de toute la Bible</span></div>
-  <div class="map">${WORLDS.map((w, i) => { const st = P.worlds[w.id], unlocked = i === 0 || P.worlds[WORLDS[i - 1].id]?.won; return `<button class="world ${st?.won ? 'won' : ''} ${unlocked ? '' : 'locked'}" data-act="battle" data-w="${w.id}" ${unlocked ? '' : 'disabled'}><span class="w-num">${unlocked ? i + 1 : '🔒'}</span><span class="w-icon">${w.icon}</span><b>${w.name}</b><small>${w.desc}</small><span class="w-boss">Boss : ${w.bossIcon} ${w.boss}</span><span class="w-stars">${starsOf(st)}</span></button>`; }).join('')}</div>`;
+  <div class="map">${WORLDS.map((w, i) => { const st = P.worlds[w.id], unlocked = i === 0 || P.worlds[WORLDS[i - 1].id]?.won; return `<button class="world ${st?.won ? 'won' : ''} ${unlocked ? '' : 'locked'}" data-act="battle" data-w="${w.id}" ${unlocked ? '' : 'disabled'}><span class="w-num">${unlocked ? i + 1 : '🔒'}</span><span class="w-icon">${w.icon}</span><b>${w.name}</b><small>${w.desc}</small><span class="w-boss">Boss : ${w.bossIcon} ${w.boss}</span><span class="w-stars">${starsOf(st)}</span></button>`; }).join('')}</div>
+  <h2 style="margin-top:26px">🎯 Combats par thème</h2><p class="soft">Toujours ouverts : choisis un thème et affronte son boss.</p>
+  <div class="map">${QTHEMES.map(t => `<button class="world" data-act="battle" data-w="th:${t.id}"><span class="w-icon">${t.icon}</span><b>${t.name}</b><small>${questionsOfTheme(t.id).length} questions</small><span class="w-boss">Boss : ${t.bossIcon} ${t.boss}</span></button>`).join('')}</div>`;
 
 function startBattle(wid) {
   // Questions du monde adaptées à l'âge du joueur, complétées par les niveaux les plus proches
-  const all = wid === 'mix' ? QUESTIONS : QUESTIONS.filter(q => q.w === wid), lv = ageLevels(P.age), dist = q => Math.min(...lv.map(l => Math.abs(l - q.d)));
+  const all = wid === 'mix' ? QUESTIONS : wid.startsWith('th:') ? questionsOfTheme(wid.slice(3)) : QUESTIONS.filter(q => q.w === wid), lv = ageLevels(P.age), dist = q => Math.min(...lv.map(l => Math.abs(l - q.d)));
   let pool = shuffle(all.filter(q => lv.includes(q.d)));
   if (pool.length < 10) pool = pool.concat(shuffle(all.filter(q => !lv.includes(q.d))).sort((a, b) => dist(a) - dist(b)).slice(0, 10 - pool.length));
   battle = { w: wid, qs: pool.map(q => ({ id: q.id, order: qOrder(P.age) })), i: 0, php: 100, bhp: 100, state: 'q', chosen: null, streak: 0, good: 0, bad: 0, xp: 0, gold: 0, lost: 0, msg: '', hit: '' };
@@ -708,7 +715,7 @@ function finishBattle(win) {
   if (win) {
     b.xp += 50; b.gold += 25; P.wins++;
     if (b.lost === 0) P.perfect++;
-    if (b.w !== 'mix') { const st = P.worlds[b.w] || {}; P.worlds[b.w] = { won: true, best: Math.max(st.best || 0, b.php) }; }
+    if (b.w !== 'mix' && !b.w.startsWith('th:')) { const st = P.worlds[b.w] || {}; P.worlds[b.w] = { won: true, best: Math.max(st.best || 0, b.php) }; }
     SFX.fanfare(); confetti.start();
   }
   P.xp += b.xp; P.gold += b.gold; saveP();
@@ -790,7 +797,10 @@ VIEWS.library = () => {
   if (libTab === 'tribunal') body = TRIBUNAL.filter(fit).map((t) => `<div class="card lib-item"><div class="li-main"><span class="tag">Affaire n°${TRIBUNAL.indexOf(t) + 1} · ${esc(t.who)}</span><h4>${esc(t.title)} — ${esc(t.qs[0])}</h4><details><summary>Dossier complet (${t.refs.length} textes)</summary><div class="hints-grid"><div><b>Accusation</b><ul>${t.acc.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div><div><b>Défense</b><ul>${t.def.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div></div>${refsList(t.refs)}<p class="soft">💡 ${esc(t.lecon)}</p></details></div>${play('tribunal', t.id)}</div>`).join('');
   if (libTab === 'conseil') body = `<div class="chars" style="margin-bottom:16px">${CHARACTERS.map(c => `<div class="char" style="--c:#9B6BFF"><div class="ch-top"><span>${c.icon}</span><div><b>${c.name}</b><small>${esc(c.traits)}</small></div></div><q>${esc(c.quote)}</q><p>${refLink(c.qref, 'small')} · ${esc(c.ctx)}</p>${charStoryHTML(c)}</div>`).join('')}</div>` + CONSEIL.filter(fit).map(c => `<div class="card lib-item"><div class="li-main"><h4>${esc(c.s)}</h4><details><summary>Textes (${c.refs.length})</summary>${refsList(c.refs)}</details></div>${play('conseil', c.id)}</div>`).join('');
   if (libTab === 'verset') body = VERSETS.map(v => `<div class="card lib-item"><div class="li-main"><h4 style="font-family:Georgia,serif;font-style:italic;font-weight:400">« ${esc(v.t)} »</h4><details><summary>Référence</summary><p>${refLink(v.r)} — <span class="soft">${esc(v.ctx)}</span></p></details></div>${play('verset', v.id)}</div>`).join('');
-  if (libTab === 'quiz') body = WORLDS.map(w => { const qs = QUESTIONS.filter(q => q.w === w.id && qfit(q)); return `<details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700">${w.icon} ${w.name} — ${qs.length} questions</summary><ol style="line-height:1.7;color:#C9D3F0">${qs.map(q => `<li>${esc(q.q)} <b style="color:var(--green)">${esc(q.a[0])}</b> ${refLink(q.r, 'small')}</li>`).join('')}</ol></details>`; }).join('');
+  const qList = qs => `<ol style="line-height:1.7;color:#C9D3F0">${qs.map(q => `<li>${esc(q.q)} <b style="color:var(--green)">${esc(q.a[0])}</b> ${refLink(q.r, 'small')}</li>`).join('')}</ol>`;
+  if (libTab === 'quiz') body = `<div class="chips" style="margin-bottom:10px"><span class="soft">Ranger :</span><button class="chip ${libQBy === 'theme' ? 'on' : ''}" data-act="libQBy" data-val="theme">🎯 Par thème</button><button class="chip ${libQBy === 'world' ? 'on' : ''}" data-act="libQBy" data-val="world">📖 Par partie de la Bible</button></div>` + (libQBy === 'theme'
+    ? QTHEMES.map(t => { const qs = questionsOfTheme(t.id).filter(qfit); return `<details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700">${t.icon} ${t.name} — ${qs.length} questions</summary>${qList(qs)}</details>`; }).join('') : '');
+  if (libTab === 'quiz' && libQBy === 'world') body += WORLDS.map(w => { const qs = QUESTIONS.filter(q => q.w === w.id && qfit(q)); return `<details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700">${w.icon} ${w.name} — ${qs.length} questions</summary><ol style="line-height:1.7;color:#C9D3F0">${qs.map(q => `<li>${esc(q.q)} <b style="color:var(--green)">${esc(q.a[0])}</b> ${refLink(q.r, 'small')}</li>`).join('')}</ol></details>`; }).join('');
   if (libTab === 'themes') body = `<p class="soft" style="margin-top:0">10 textes par thème, pour préparer un débat, une méditation ou répondre à une question. Touchez une référence pour lire le passage.</p>` + THEMES.map(th => `<details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700">${th.icon} ${th.name} — ${th.refs.length} textes</summary>${refsList(th.refs)}</details>`).join('');
   if (libTab === 'mine') body = customHTML();
   return `
@@ -912,7 +922,7 @@ const ACT = {
     const names = ($('#bulk').value || '').split(/\n|,|;/).map(s => s.trim()).filter(Boolean);
     if (!names.length) return toast('Collez d’abord des prénoms dans la zone de texte');
     if (isSolo()) { let k = 0; names.forEach(x => { if (addSoloPlayer(x) >= 0) k++; }); $('#bulk').value = ''; render(); return toast(`➕ ${k} joueur${k > 1 ? 's' : ''} ajouté${k > 1 ? 's' : ''}`); }
-    const all = shuffle(names.concat(game.teams.flatMap(t => t.players))).slice(0, game.max);
+    const all = shuffle(names.concat(game.teams.flatMap(t => t.players))).slice(0, game.max || Infinity);
     game.teams.forEach(t => t.players = []);
     all.forEach((n, i) => game.teams[i % game.teams.length].players.push(n));
     render(); toast(`🎲 ${all.length} joueurs répartis`);
@@ -988,6 +998,7 @@ const ACT = {
   },
   // Bibliothèque
   libTab: d => { libTab = d.t; render(); },
+  libQBy: d => { libQBy = d.val; render(); },
   libAge: d => { libAge = d.val; render(); },
   setAge: d => { P.age = d.val; saveP(); render(); toast(`${ageOf(d.val).icon} Questions adaptées : ${ageOf(d.val).name}`); },
   customKind: d => { customKind = d.k; render(); },
@@ -1054,7 +1065,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && t.dataset.addplayer != null) {
       const v = t.value.trim(), i = Number(t.dataset.addplayer);
       if (v && t.dataset.addplayer === 'solo') { if (addSoloPlayer(v) >= 0) { render(); const el = $('[data-addplayer="solo"]'); if (el) el.focus(); } return; }
-      if (v) { const total = game.teams.reduce((s, x) => s + x.players.length, 0); if (total >= game.max) return toast('Nombre maximum de joueurs atteint'); game.teams[i].players.push(v.slice(0, 30)); render(); const el = $(`[data-addplayer="${i}"]`); if (el) el.focus(); }
+      if (v) { const total = game.teams.reduce((s, x) => s + x.players.length, 0); if (isFull(total)) return toast('Nombre maximum de joueurs atteint'); game.teams[i].players.push(v.slice(0, 30)); render(); const el = $(`[data-addplayer="${i}"]`); if (el) el.focus(); }
     }
     return;
   }

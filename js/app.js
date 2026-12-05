@@ -298,7 +298,7 @@ function undo() {
 // Temps de réponse adapté à l'âge (plus long pour les enfants)
 const qTime = () => Math.round(game.time * ageOf(game.age).time);
 function launchQ() {
-  const r = game.round; r.state = 'open'; r.locked = []; r.buzz = null;
+  const r = game.round; r.state = 'open'; r.locked = []; r.buzz = null; r.wrong = [];
   const dur = r.type === 'verset' ? Math.max(45, qTime()) : qTime();
   timer.set(dur, r.type === 'verset' ? 'Trouvez la référence' : 'Temps de réponse', () => { if (game.round === r && r.state === 'open') { r.state = 'timeout'; render(); } });
   timer.start(); render();
@@ -307,6 +307,16 @@ function buzz(ti, who = null) {
   const r = game.round;
   if (!r || r.state !== 'open' || r.locked.includes(ti)) return;
   r.state = 'buzzed'; r.buzz = ti; r.buzzName = who; r.buzzLeft = timer.left; timer.stop(); SFX.buzz(); render();
+}
+// Après avoir buzzé, le joueur choisit sa réponse (écran, touches A à D ou téléphone) : correction automatique
+function pickAnswer(k, ti = null) {
+  const r = game.round; if (!r || r.type !== 'quiz' || r.state !== 'buzzed') return;
+  if (ti != null && ti !== r.buzz) return;
+  const cur = r.qs[r.qi]; r.wrong = r.wrong || [];
+  if (!(k >= 0 && k < cur.order.length) || r.wrong.includes(k)) return;
+  const ok = cur.order[k] === 0;
+  if (!ok) { r.wrong.push(k); toast(`✖ ${'ABCD'[k]} — ${QBYID[cur.id].a[cur.order[k]]} : mauvaise réponse`); }
+  judge(ok);
 }
 function judge(ok) {
   const r = game.round, ti = r.buzz; if (ti == null) return;
@@ -324,7 +334,7 @@ function judge(ok) {
 }
 function nextQ() {
   const r = game.round, len = r.type === 'quiz' ? r.qs.length : r.vs.length;
-  if (r.qi < len - 1) { r.qi++; r.state = 'ready'; r.locked = []; r.buzz = null; r.crit = {}; timer.set(0); render(); }
+  if (r.qi < len - 1) { r.qi++; r.state = 'ready'; r.locked = []; r.buzz = null; r.wrong = []; r.crit = {}; timer.set(0); render(); }
   else nextRound();
 }
 function swapItem() {
@@ -565,7 +575,7 @@ const STAGE = {
     if (r.state === 'ready') return `<div class="waiting"><div><b>Question ${r.qi + 1} / ${r.qs.length}</b>${w.icon} ${w.name} · ${levelLabel(q.d)}<br><br>Appuyez sur <kbd>Espace</kbd> ou « Lancer la question »</div></div>`;
     return `<div class="q-meta">${w.icon} ${w.name} · ${levelLabel(q.d)}</div>
       <h2 class="q-big">${esc(q.q)}</h2>
-      <div class="opts">${cur.order.map((oi, k) => `<div class="opt ${show ? (oi === 0 ? 'good' : 'dim') : ''}"><span>${'ABCD'[k]}</span>${esc(q.a[oi])}</div>`).join('')}</div>
+      <div class="opts">${cur.order.map((oi, k) => { const bad = (r.wrong || []).includes(k), cls = show ? (oi === 0 ? 'good' : 'dim') : bad ? 'bad' : ''; return r.state === 'buzzed' && !bad ? `<button class="opt" data-act="pick" data-k="${k}"><span>${'ABCD'[k]}</span>${esc(q.a[oi])}</button>` : `<div class="opt ${cls}"><span>${'ABCD'[k]}</span>${esc(q.a[oi])}</div>`; }).join('')}</div>
       ${buzzZone(r)}
       ${r.state === 'revealed' || r.state === 'timeout' ? `<div class="answer">✅ ${esc(q.a[0])} ${refLink(q.r)}</div>` : ''}`;
   },
@@ -636,7 +646,7 @@ function buzzZone(r) {
   if (r.state === 'buzzed') {
     const t = game.teams[r.buzz];
     if (r.type === 'verset') return `<div class="buzzed" style="--c:${t.color}">🔔 ${t.emoji} ${esc(t.name.toUpperCase())} !<small>Référence, contexte, application : validez ce qui est trouvé</small></div><div class="judge">${VERSE_CRIT.map(c => { const k = r.buzz + '_' + c.k; return `<button class="btn ${r.crit[k] ? '' : 'green'}" data-act="vcrit" data-c="${c.k}" ${r.crit[k] ? 'disabled' : ''}>✔ ${c.name} +${c.pts}</button>`; }).join('')}<button class="btn red" data-act="judge" data-ok="0">✖ Rien de juste</button><button class="btn" data-act="reveal">Révéler</button></div>`;
-    return `<div class="buzzed" style="--c:${t.color}">🔔 ${t.emoji} ${esc(t.name.toUpperCase())} a la main !<small>${r.buzzName ? `📱 Buzz de ${esc(r.buzzName)} · ` : ''}${isSolo() ? 'Donne ta réponse à voix haute' : 'L’équipe donne sa réponse à voix haute'}</small></div><div class="judge"><button class="btn green big" data-act="judge" data-ok="1">✔ Bonne réponse</button><button class="btn red big" data-act="judge" data-ok="0">✖ Mauvaise réponse</button></div>`;
+    return `<div class="buzzed" style="--c:${t.color}">🔔 ${t.emoji} ${esc(t.name.toUpperCase())} a la main !<small>${r.buzzName ? `📱 Buzz de ${esc(r.buzzName)} · ` : ''}${isSolo() ? 'Choisis ta réponse' : 'L’équipe choisit sa réponse'} : touche une réponse ci-dessus, touches <kbd>A</kbd> à <kbd>${'ABCD'[game.round.qs[game.round.qi].order.length - 1]}</kbd> ou téléphone</small></div><div class="judge"><span class="soft">Réponse donnée à voix haute :</span><button class="btn green" data-act="judge" data-ok="1">✔ Juste</button><button class="btn red" data-act="judge" data-ok="0">✖ Faux</button></div>`;
   }
   if (r.state === 'timeout') return `<p class="hint" style="font-size:18px">⏰ Temps écoulé ou toutes les équipes ont tenté leur chance.</p>`;
   return '';
@@ -946,6 +956,7 @@ const ACT = {
   launch: () => launchQ(),
   buzz: d => buzz(Number(d.ti)),
   judge: d => judge(d.ok === '1'),
+  pick: d => pickAnswer(Number(d.k)),
   vcrit: d => { const r = game.round, c = VERSE_CRIT.find(x => x.k === d.c), k = r.buzz + '_' + c.k; if (r.crit[k]) return; r.crit[k] = true; SFX.good(); award(r.buzz, c.pts, c.k === 'ctx' ? 'ref' : c.k, `Verset mystère : ${c.name}`); },
   reveal: () => { const r = game.round; timer.stop(); r.state = 'revealed'; render(); },
   nextQ: () => nextQ(),
@@ -1086,6 +1097,8 @@ document.addEventListener('keydown', e => {
   const n = parseInt(e.key, 10);
   if (view === 'game' && game && game.round) {
     const r = game.round, buzzRound = r.type === 'quiz' || r.type === 'verset';
+    const li = 'abcd'.indexOf((e.key || '').toLowerCase());
+    if (r.type === 'quiz' && r.state === 'buzzed' && e.key.length === 1 && li >= 0) { e.preventDefault(); pickAnswer(li); return; }
     if (buzzRound && n >= 1 && n <= Math.min(9, game.teams.length)) { e.preventDefault(); buzz(n - 1); return; }
     if (e.code === 'Space') { e.preventDefault(); if (buzzRound && r.state === 'ready') launchQ(); else timer.toggle(); }
     return;

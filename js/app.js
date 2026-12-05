@@ -18,7 +18,7 @@ const store = {
 const QBYID = Object.fromEntries(QUESTIONS.map(q => [q.id, q]));
 
 /* ================= État ================= */
-const defProfile = () => ({ name: 'Joueur', avatar: '🦁', owned: ['🦁', '📖', '🕊️'], xp: 0, gold: 0, correct: 0, answered: 0, wins: 0, battles: 0, perfect: 0, worlds: {}, badges: [], daily: { date: '', count: 0, done: false }, dailyDone: 0, dotd: { date: '', vote: null }, reflections: 0 });
+const defProfile = () => ({ age: 'mix', name: 'Joueur', avatar: '🦁', owned: ['🦁', '📖', '🕊️'], xp: 0, gold: 0, correct: 0, answered: 0, wins: 0, battles: 0, perfect: 0, worlds: {}, badges: [], daily: { date: '', count: 0, done: false }, dailyDone: 0, dotd: { date: '', vote: null }, reflections: 0 });
 let P = Object.assign(defProfile(), store.get('profile', {}));
 const saveP = () => store.set('profile', P);
 let settings = Object.assign({ sound: true }, store.get('settings', {}));
@@ -29,9 +29,9 @@ const saveCustom = () => store.set('custom', custom);
 let game = store.get('game', null);
 let battle = null;
 let view = 'home';
-let libTab = 'debat';
+let libTab = 'debat', libAge = 'all';
 let customKind = 'debat';
-const defDraft = () => ({ name: 'Soirée Jeunesse', host: '', cat: 'all', diff: 'inter', time: 30, teams: ['daniel', 'esther', 'joseph', 'paul'], rounds: ['quiz', 'debat', 'tribunal', 'verset'], nq: 8, nv: 3, max: 50, mode: 'team', opts: { live: true, speed: true, cards: true, choose: false } });
+const defDraft = () => ({ name: 'Soirée Jeunesse', host: '', cat: 'all', diff: 'inter', time: 30, teams: ['daniel', 'esther', 'joseph', 'paul'], rounds: ['quiz', 'debat', 'tribunal', 'verset'], nq: 8, nv: 3, max: 50, mode: 'team', age: 'mix', opts: { live: true, speed: true, cards: true, choose: false } });
 let draft = Object.assign(defDraft(), store.get('draft', {}));
 draft.opts = Object.assign(defDraft().opts, draft.opts);
 const saveDraft = () => store.set('draft', draft);
@@ -178,16 +178,18 @@ function pickItem(type) {
   if (game.forced && game.forced.type === type && !game.used.includes(game.forced.id) && poolOf(type).some(x => x.id === game.forced.id)) {
     game.used.push(game.forced.id); return game.forced.id;
   }
-  const all = poolOf(type), fresh = all.filter(x => !game.used.includes(x.id));
+  // On ne garde que les sujets adaptés à la tranche d'âge (sinon, tous)
+  const fit = poolOf(type).filter(x => fitsAge(x, game.age)), all = fit.length ? fit : poolOf(type), fresh = all.filter(x => !game.used.includes(x.id));
   const it = rand(fresh.length ? fresh : all); game.used.push(it.id); return it.id;
 }
 function pickVerses(n) { const ids = []; for (let i = 0; i < n; i++) ids.push(pickItem('verset')); return ids; }
 function pickQuestions(n, exclude = []) {
   const ws = CATS[game.cat].worlds, base = QUESTIONS.filter(q => ws.includes(q.w));
-  const okDiff = q => game.diff === 'debutant' ? q.d === 1 : game.diff === 'expert' ? q.d >= 2 : q.d <= 2;
+  // Niveaux de questions selon la tranche d'âge et la difficulté ; à défaut, les niveaux les plus proches
+  const lv = ageLevels(game.age, game.diff), okDiff = q => lv.includes(q.d), dist = q => Math.min(...lv.map(l => Math.abs(l - q.d)));
   const notUsed = q => !game.used.includes(q.id) && !exclude.includes(q.id);
   let pool = shuffle(base.filter(q => okDiff(q) && notUsed(q)));
-  if (pool.length < n) pool = pool.concat(shuffle(base.filter(q => !okDiff(q) && notUsed(q))));
+  if (pool.length < n) pool = pool.concat(shuffle(base.filter(q => !okDiff(q) && notUsed(q))).sort((a, b) => dist(a) - dist(b)));
   if (pool.length < n) pool = pool.concat(shuffle(base.filter(q => !pool.includes(q) && !exclude.includes(q.id))));
   const picked = pool.slice(0, n); picked.forEach(q => game.used.push(q.id)); return picked;
 }
@@ -210,7 +212,7 @@ const charOf = (r, i) => r.chars[i] || (r.chars[i] = rand(CHARACTERS).id);
 function newGame(d, forced = null) {
   return {
     name: d.name.trim() || 'Salle BibleTalk', host: d.host.trim(), code: String(Math.floor(100000 + Math.random() * 900000)),
-    cat: d.cat, diff: d.diff, time: d.time, nq: d.nq, nv: d.nv, max: d.max, opts: { ...d.opts },
+    age: d.age || 'mix', cat: d.cat, diff: d.diff, time: d.time, nq: d.nq, nv: d.nv, max: d.max, opts: { ...d.opts },
     mode: d.mode === 'solo' ? 'solo' : 'team',
     teams: d.mode === 'solo' ? [] : d.teams.map(id => { const T = TEAMS.find(t => t.id === id); return newEntry(id, T.name, T.emoji, T.color); }),
     rounds: [...d.rounds], forced, members: {}, ri: -1, round: null, used: [], undo: [], log: [], banner: '', over: false, saved: false, created: Date.now(),
@@ -219,7 +221,7 @@ function newGame(d, forced = null) {
 function makeRound(type) {
   const n = game.teams.length;
   const r = { type, p: 0, sub: 0, state: 'ready', locked: [], buzz: null, buzzLeft: 0, votes: {}, choices: {}, given: {}, crit: {} };
-  if (type === 'quiz') { r.qs = pickQuestions(game.nq).map(q => ({ id: q.id, order: shuffle([0, 1, 2, 3]) })); r.qi = 0; }
+  if (type === 'quiz') { r.qs = pickQuestions(game.nq).map(q => ({ id: q.id, order: qOrder(game.age) })); r.qi = 0; }
   else if (type === 'verset') { r.vs = pickVerses(game.nv); r.qi = 0; }
   else r.item = pickItem(type);
   if (type === 'tribunal') {
@@ -281,9 +283,11 @@ function undo() {
 }
 
 /* --- Quiz & verset (buzzer) --- */
+// Temps de réponse adapté à l'âge (plus long pour les enfants)
+const qTime = () => Math.round(game.time * ageOf(game.age).time);
 function launchQ() {
   const r = game.round; r.state = 'open'; r.locked = []; r.buzz = null;
-  const dur = r.type === 'verset' ? Math.max(45, game.time) : game.time;
+  const dur = r.type === 'verset' ? Math.max(45, qTime()) : qTime();
   timer.set(dur, r.type === 'verset' ? 'Trouvez la référence' : 'Temps de réponse', () => { if (game.round === r && r.state === 'open') { r.state = 'timeout'; render(); } });
   timer.start(); render();
 }
@@ -295,7 +299,7 @@ function buzz(ti, who = null) {
 function judge(ok) {
   const r = game.round, ti = r.buzz; if (ti == null) return;
   if (ok) {
-    const bonus = game.opts.speed ? Math.round(50 * r.buzzLeft / game.time) : 0;
+    const bonus = game.opts.speed ? Math.min(50, Math.round(50 * r.buzzLeft / qTime())) : 0;
     SFX.good(); r.state = 'revealed';
     award(ti, 100 + bonus, 'buzz', 'Bonne réponse' + (bonus ? ` (+${bonus} rapidité)` : ''));
   } else {
@@ -313,7 +317,7 @@ function nextQ() {
 }
 function swapItem() {
   const r = game.round;
-  if (r.type === 'quiz') { const q = pickQuestions(1, r.qs.map(x => x.id))[0]; if (q) r.qs[r.qi] = { id: q.id, order: shuffle([0, 1, 2, 3]) }; r.state = 'ready'; timer.set(0); }
+  if (r.type === 'quiz') { const q = pickQuestions(1, r.qs.map(x => x.id))[0]; if (q) r.qs[r.qi] = { id: q.id, order: qOrder(game.age) }; r.state = 'ready'; timer.set(0); }
   else if (r.type === 'verset') { r.vs[r.qi] = pickItem('verset'); r.state = 'ready'; timer.set(0); }
   else { r.item = pickItem(r.type); r.p = 0; r.sub = 0; r.votes = {}; r.choices = {}; r.given = {}; enterPhase(); }
   toast('🔀 Nouveau sujet tiré'); render();
@@ -336,7 +340,7 @@ const VIEWS = {};
 
 VIEWS.home = () => {
   const rk = rankOf(P.xp), lvl = Math.floor(P.xp / 100) + 1, dw = dailyWorld(), dl = dailyState();
-  const d = DEBATS[dayIndex() % DEBATS.length], voted = P.dotd.date === todayKey() ? P.dotd.vote : null;
+  const dd = DEBATS.filter(x => fitsAge(x, P.age)), dpool = dd.length ? dd : DEBATS, d = dpool[dayIndex() % dpool.length], voted = P.dotd.date === todayKey() ? P.dotd.vote : null;
   return `
   ${game && game.started && !game.over ? `<div class="card resume"><span style="font-size:26px">🎮</span><div><b>Partie en cours : ${esc(game.name)}</b><div class="soft">Manche ${game.ri + 1} / ${game.rounds.length} · ${TYPES[game.round.type].name}</div></div><span class="sp"></span><button class="btn gold" data-act="go" data-v="game">Reprendre</button></div>` : ''}
   <section class="hero">
@@ -390,6 +394,7 @@ VIEWS.create = () => {
       <div class="field"><span class="lbl">🔥 Manches <small>— cliquez dans l’ordre souhaité</small></span>
         <div class="mode-pick">${Object.entries(TYPES).map(([k, t]) => { const i = d.rounds.indexOf(k); return `<button class="${i >= 0 ? 'on' : ''}" data-act="draftRound" data-t="${k}">${i >= 0 ? `<span class="ord">${i + 1}</span>` : ''}<span style="font-size:22px">${t.icon}</span><b>${t.name}</b><small>≈ ${t.est({ ...d })} min</small></button>`; }).join('')}</div>
       </div>
+      <div class="field"><span class="lbl">🎂 Tranche d’âge <small>— les questions, les sujets et le temps de réponse s’adaptent</small></span><div class="chips">${AGES.map(a => `<button class="chip ${d.age === a.id ? 'on' : ''}" data-act="draft" data-k="age" data-val="${a.id}">${a.icon} ${a.name}</button>`).join('')}</div><p class="soft" style="margin:8px 0 0">${esc(ageOf(d.age).desc)}</p></div>
       <div class="field"><span class="lbl">📚 Catégorie des questions</span><div class="chips">${Object.entries(CATS).map(([k, c]) => `<button class="chip ${d.cat === k ? 'on' : ''}" data-act="draft" data-k="cat" data-val="${k}">${c.name}</button>`).join('')}</div></div>
       <div class="field"><span class="lbl">🎯 Difficulté</span><div class="chips">${[['debutant', '🟢 Débutant'], ['inter', '🟡 Intermédiaire'], ['expert', '🔴 Expert']].map(([k, l]) => `<button class="chip ${d.diff === k ? 'on' : ''}" data-act="draft" data-k="diff" data-val="${k}">${l}</button>`).join('')}</div></div>
       <div class="grid2">
@@ -415,6 +420,7 @@ VIEWS.create = () => {
       <ul>
         <li><span>Manches</span><b>${d.rounds.map(t => TYPES[t].icon).join(' ') || '—'}</b></li>
         <li><span>Durée estimée</span><b>≈ ${est} min</b></li>
+        <li><span>Âge</span><b>${ageOf(d.age).icon} ${ageOf(d.age).short}</b></li>
         <li><span>Catégorie</span><b>${CATS[d.cat].name}</b></li>
         <li><span>Mode</span><b>${d.mode === 'solo' ? '🙋 Individuel' : '👥 ' + d.teams.map(id => TEAMS.find(t => t.id === id).emoji).join(' ')}</b></li>
         <li><span>Capacité</span><b>${d.max} joueurs</b></li>
@@ -437,6 +443,7 @@ VIEWS.lobby = () => {
       <div class="code">${game.code.split('').map(c => `<span>${c}</span>`).join('')}</div>
       <div class="soft">Code de la salle${game.host ? ` · animée par ${esc(game.host)}` : ''}</div>
       <div class="local-note">${isSolo() ? `🙋 <b>Mode individuel.</b> Chaque joueur a son propre score. Avec le QR code, chacun buzze et vote depuis son téléphone ; sans téléphone, les 9 premiers joueurs ont une touche <kbd>1</kbd>…<kbd>9</kbd>.` : `📡 <b>Un seul écran est projeté.</b> Chaque équipe buzze avec sa touche <kbd>1</kbd> à <kbd>${game.teams.length}</kbd> du clavier, avec son bouton à l’écran ou depuis les téléphones (QR code). Essayez les touches maintenant !`}</div>
+      <div class="tag" style="margin:10px 0 0">${ageOf(game.age).icon} ${ageOf(game.age).name}</div>
       <div class="rounds-list">${game.rounds.map((t, i) => `<span class="pill" style="--c:${TYPES[t].color}">${i + 1}. ${TYPES[t].icon} ${TYPES[t].name}</span>`).join('')}</div>
       <div class="row" style="justify-content:center">
         <button class="btn gold big" data-act="startGame">🚀 Lancer la partie</button>
@@ -539,8 +546,8 @@ function teamVoteHTML(r, key, winLabel, pts) {
 const STAGE = {
   quiz(r) {
     const cur = r.qs[r.qi], q = QBYID[cur.id], w = WORLDS.find(x => x.id === q.w), show = r.state === 'revealed' || r.state === 'timeout';
-    if (r.state === 'ready') return `<div class="waiting"><div><b>Question ${r.qi + 1} / ${r.qs.length}</b>${w.icon} ${w.name} · ${'★'.repeat(q.d)}<br><br>Appuyez sur <kbd>Espace</kbd> ou « Lancer la question »</div></div>`;
-    return `<div class="q-meta">${w.icon} ${w.name} · ${'★'.repeat(q.d)}${'☆'.repeat(3 - q.d)}</div>
+    if (r.state === 'ready') return `<div class="waiting"><div><b>Question ${r.qi + 1} / ${r.qs.length}</b>${w.icon} ${w.name} · ${levelLabel(q.d)}<br><br>Appuyez sur <kbd>Espace</kbd> ou « Lancer la question »</div></div>`;
+    return `<div class="q-meta">${w.icon} ${w.name} · ${levelLabel(q.d)}</div>
       <h2 class="q-big">${esc(q.q)}</h2>
       <div class="opts">${cur.order.map((oi, k) => `<div class="opt ${show ? (oi === 0 ? 'good' : 'dim') : ''}"><span>${'ABCD'[k]}</span>${esc(q.a[oi])}</div>`).join('')}</div>
       ${buzzZone(r)}
@@ -660,15 +667,19 @@ const starsOf = st => !st?.won ? '' : st.best >= 75 ? '★★★' : st.best >= 4
 
 VIEWS.map = () => `
   <div class="page-head"><span class="eyebrow">Mode carrière</span><h1>🗺️ L’aventure biblique</h1><p>Traverse la Bible monde après monde. Chaque bonne réponse inflige un coup critique au boss ; chaque erreur te coûte des points de vie. Gagne de l’XP et des pièces d’or pour monter en grade.</p></div>
+  <div class="field" style="margin-bottom:14px"><span class="lbl">🎂 Mon âge <small>— les questions s’adaptent</small></span><div class="chips">${AGES.map(a => `<button class="chip ${P.age === a.id ? 'on' : ''}" data-act="setAge" data-val="${a.id}">${a.icon} ${a.short}</button>`).join('')}</div></div>
   <div class="row" style="margin-bottom:18px"><button class="btn blue" data-act="battle" data-w="mix">⚡ Combat rapide</button><span class="soft">Questions mélangées de toute la Bible</span></div>
   <div class="map">${WORLDS.map((w, i) => { const st = P.worlds[w.id], unlocked = i === 0 || P.worlds[WORLDS[i - 1].id]?.won; return `<button class="world ${st?.won ? 'won' : ''} ${unlocked ? '' : 'locked'}" data-act="battle" data-w="${w.id}" ${unlocked ? '' : 'disabled'}><span class="w-num">${unlocked ? i + 1 : '🔒'}</span><span class="w-icon">${w.icon}</span><b>${w.name}</b><small>${w.desc}</small><span class="w-boss">Boss : ${w.bossIcon} ${w.boss}</span><span class="w-stars">${starsOf(st)}</span></button>`; }).join('')}</div>`;
 
 function startBattle(wid) {
-  const pool = wid === 'mix' ? QUESTIONS : QUESTIONS.filter(q => q.w === wid);
-  battle = { w: wid, qs: shuffle(pool).map(q => ({ id: q.id, order: shuffle([0, 1, 2, 3]) })), i: 0, php: 100, bhp: 100, state: 'q', chosen: null, streak: 0, good: 0, bad: 0, xp: 0, gold: 0, lost: 0, msg: '', hit: '' };
+  // Questions du monde adaptées à l'âge du joueur, complétées par les niveaux les plus proches
+  const all = wid === 'mix' ? QUESTIONS : QUESTIONS.filter(q => q.w === wid), lv = ageLevels(P.age), dist = q => Math.min(...lv.map(l => Math.abs(l - q.d)));
+  let pool = shuffle(all.filter(q => lv.includes(q.d)));
+  if (pool.length < 10) pool = pool.concat(shuffle(all.filter(q => !lv.includes(q.d))).sort((a, b) => dist(a) - dist(b)).slice(0, 10 - pool.length));
+  battle = { w: wid, qs: pool.map(q => ({ id: q.id, order: qOrder(P.age) })), i: 0, php: 100, bhp: 100, state: 'q', chosen: null, streak: 0, good: 0, bad: 0, xp: 0, gold: 0, lost: 0, msg: '', hit: '' };
   go('battle'); armBattle();
 }
-function armBattle() { timer.set(20, 'Temps pour répondre', () => { if (battle && battle.state === 'q') answerBattle(-1); }); timer.start(); }
+function armBattle() { timer.set(Math.round(20 * ageOf(P.age).time), 'Temps pour répondre', () => { if (battle && battle.state === 'q') answerBattle(-1); }); timer.start(); }
 function answerBattle(k) {
   const b = battle; if (!b || b.state !== 'q') return;
   const cur = b.qs[b.i % b.qs.length], w = worldOf(b.w); timer.stop();
@@ -727,7 +738,7 @@ VIEWS.battle = () => {
     </div>
     ${timerHTML(false)}
     <div class="card" style="display:flex;flex-direction:column;gap:16px">
-      <div class="q-meta">${qw.icon} ${qw.name} · ${'★'.repeat(q.d)}${'☆'.repeat(3 - q.d)} · touches <kbd>1</kbd>–<kbd>4</kbd></div>
+      <div class="q-meta">${qw.icon} ${qw.name} · ${levelLabel(q.d)} · touches <kbd>1</kbd>–<kbd>${cur.order.length}</kbd></div>
       <h2 class="q-big" style="font-size:clamp(22px,2.6vw,32px)">${esc(q.q)}</h2>
       <div class="opts">${cur.order.map((oi, k) => { let cls = ''; if (b.state === 'a') cls = oi === 0 ? 'good' : (k === b.chosen ? 'bad' : 'dim'); return `<button class="opt ${cls}" data-act="answer" data-k="${k}" ${b.state === 'a' ? 'disabled' : ''}><span>${k + 1}</span>${esc(q.a[oi])}</button>`; }).join('')}</div>
       ${b.state === 'a' ? `<div class="feedback ${b.ok ? '' : 'ko'}">${esc(b.msg)}${refLink(q.r)}</div><div class="row"><span class="sp"></span><button class="btn gold" data-act="battleNext">${b.bhp <= 0 || b.php <= 0 ? 'Voir le résultat' : 'Continuer'} ▶ <kbd>Entrée</kbd></button></div>` : ''}
@@ -772,18 +783,20 @@ VIEWS.library = () => {
   const tabs = [['debat', '🎤 Débats'], ['dilemme', '⚖️ Dilemmes'], ['tribunal', '🏛️ Tribunal'], ['conseil', '📜 Conseil'], ['themes', '🗂️ Thèmes'], ['verset', '🔍 Versets'], ['quiz', '🔔 Quiz'], ['mine', '➕ Mes sujets']];
   let body = '';
   const play = (t, id) => `<button class="btn small gold" data-act="quickPlay" data-t="${t}" data-id="${id}">▶ Jouer</button>`;
+  const fit = it => libAge === 'all' || fitsAge(it, libAge), qfit = q => libAge === 'all' || ageLevels(libAge).includes(q.d);
   const refsList = refs => `<ul>${refs.map(([r, n]) => `<li>${refLink(r)} — ${esc(n)}</li>`).join('')}</ul>`;
-  if (libTab === 'debat') body = DEBATE_THEMES.map(th => { const items = poolOf('debat').filter(d => d.theme === th); return items.length ? `<h3 style="margin-top:10px">${th}</h3>` + items.map(d => `<div class="card lib-item"><div class="li-main">${d.custom ? '<span class="tag">Perso</span>' : ''}<h4>${esc(d.q)}</h4><details><summary>Textes et questions (${d.refs.length})</summary>${refsList(d.refs)}${d.qs?.length ? `<ul>${d.qs.map(q => `<li>💬 ${esc(q)}</li>`).join('')}</ul>` : ''}</details></div>${play('debat', d.id)}</div>`).join('') : ''; }).join('');
-  if (libTab === 'dilemme') body = poolOf('dilemme').map(d => `<div class="card lib-item"><div class="li-main"><span class="tag">${esc(d.title)}</span><h4>${esc(d.s)}</h4><details><summary>Choix et textes (${d.refs.length})</summary><ul>${d.o.map((o, k) => `<li>${'ABC'[k]}. ${esc(o)}</li>`).join('')}</ul>${refsList(d.refs)}${d.piste ? `<p class="soft">💡 ${esc(d.piste)}</p>` : ''}</details></div>${play('dilemme', d.id)}</div>`).join('');
-  if (libTab === 'tribunal') body = TRIBUNAL.map((t, i) => `<div class="card lib-item"><div class="li-main"><span class="tag">Affaire n°${i + 1} · ${esc(t.who)}</span><h4>${esc(t.title)} — ${esc(t.qs[0])}</h4><details><summary>Dossier complet (${t.refs.length} textes)</summary><div class="hints-grid"><div><b>Accusation</b><ul>${t.acc.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div><div><b>Défense</b><ul>${t.def.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div></div>${refsList(t.refs)}<p class="soft">💡 ${esc(t.lecon)}</p></details></div>${play('tribunal', t.id)}</div>`).join('');
-  if (libTab === 'conseil') body = `<div class="chars" style="margin-bottom:16px">${CHARACTERS.map(c => `<div class="char" style="--c:#9B6BFF"><div class="ch-top"><span>${c.icon}</span><div><b>${c.name}</b><small>${esc(c.traits)}</small></div></div><q>${esc(c.quote)}</q><p>${refLink(c.qref, 'small')} · ${esc(c.ctx)}</p>${charStoryHTML(c)}</div>`).join('')}</div>` + CONSEIL.map(c => `<div class="card lib-item"><div class="li-main"><h4>${esc(c.s)}</h4><details><summary>Textes (${c.refs.length})</summary>${refsList(c.refs)}</details></div>${play('conseil', c.id)}</div>`).join('');
+  if (libTab === 'debat') body = DEBATE_THEMES.map(th => { const items = poolOf('debat').filter(d => d.theme === th && fit(d)); return items.length ? `<h3 style="margin-top:10px">${th}</h3>` + items.map(d => `<div class="card lib-item"><div class="li-main">${d.custom ? '<span class="tag">Perso</span>' : ''}<h4>${esc(d.q)}</h4><details><summary>Textes et questions (${d.refs.length})</summary>${refsList(d.refs)}${d.qs?.length ? `<ul>${d.qs.map(q => `<li>💬 ${esc(q)}</li>`).join('')}</ul>` : ''}</details></div>${play('debat', d.id)}</div>`).join('') : ''; }).join('');
+  if (libTab === 'dilemme') body = poolOf('dilemme').filter(fit).map(d => `<div class="card lib-item"><div class="li-main"><span class="tag">${esc(d.title)}</span><h4>${esc(d.s)}</h4><details><summary>Choix et textes (${d.refs.length})</summary><ul>${d.o.map((o, k) => `<li>${'ABC'[k]}. ${esc(o)}</li>`).join('')}</ul>${refsList(d.refs)}${d.piste ? `<p class="soft">💡 ${esc(d.piste)}</p>` : ''}</details></div>${play('dilemme', d.id)}</div>`).join('');
+  if (libTab === 'tribunal') body = TRIBUNAL.filter(fit).map((t) => `<div class="card lib-item"><div class="li-main"><span class="tag">Affaire n°${TRIBUNAL.indexOf(t) + 1} · ${esc(t.who)}</span><h4>${esc(t.title)} — ${esc(t.qs[0])}</h4><details><summary>Dossier complet (${t.refs.length} textes)</summary><div class="hints-grid"><div><b>Accusation</b><ul>${t.acc.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div><div><b>Défense</b><ul>${t.def.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div></div>${refsList(t.refs)}<p class="soft">💡 ${esc(t.lecon)}</p></details></div>${play('tribunal', t.id)}</div>`).join('');
+  if (libTab === 'conseil') body = `<div class="chars" style="margin-bottom:16px">${CHARACTERS.map(c => `<div class="char" style="--c:#9B6BFF"><div class="ch-top"><span>${c.icon}</span><div><b>${c.name}</b><small>${esc(c.traits)}</small></div></div><q>${esc(c.quote)}</q><p>${refLink(c.qref, 'small')} · ${esc(c.ctx)}</p>${charStoryHTML(c)}</div>`).join('')}</div>` + CONSEIL.filter(fit).map(c => `<div class="card lib-item"><div class="li-main"><h4>${esc(c.s)}</h4><details><summary>Textes (${c.refs.length})</summary>${refsList(c.refs)}</details></div>${play('conseil', c.id)}</div>`).join('');
   if (libTab === 'verset') body = VERSETS.map(v => `<div class="card lib-item"><div class="li-main"><h4 style="font-family:Georgia,serif;font-style:italic;font-weight:400">« ${esc(v.t)} »</h4><details><summary>Référence</summary><p>${refLink(v.r)} — <span class="soft">${esc(v.ctx)}</span></p></details></div>${play('verset', v.id)}</div>`).join('');
-  if (libTab === 'quiz') body = WORLDS.map(w => { const qs = QUESTIONS.filter(q => q.w === w.id); return `<details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700">${w.icon} ${w.name} — ${qs.length} questions</summary><ol style="line-height:1.7;color:#C9D3F0">${qs.map(q => `<li>${esc(q.q)} <b style="color:var(--green)">${esc(q.a[0])}</b> ${refLink(q.r, 'small')}</li>`).join('')}</ol></details>`; }).join('');
+  if (libTab === 'quiz') body = WORLDS.map(w => { const qs = QUESTIONS.filter(q => q.w === w.id && qfit(q)); return `<details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700">${w.icon} ${w.name} — ${qs.length} questions</summary><ol style="line-height:1.7;color:#C9D3F0">${qs.map(q => `<li>${esc(q.q)} <b style="color:var(--green)">${esc(q.a[0])}</b> ${refLink(q.r, 'small')}</li>`).join('')}</ol></details>`; }).join('');
   if (libTab === 'themes') body = `<p class="soft" style="margin-top:0">10 textes par thème, pour préparer un débat, une méditation ou répondre à une question. Touchez une référence pour lire le passage.</p>` + THEMES.map(th => `<details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700">${th.icon} ${th.name} — ${th.refs.length} textes</summary>${refsList(th.refs)}</details>`).join('');
   if (libTab === 'mine') body = customHTML();
   return `
   <div class="page-head"><span class="eyebrow">Bibliothèque</span><h1>📚 Sujets & ressources</h1><p>${DEBATS.length} débats, ${DILEMMES.length} dilemmes, ${TRIBUNAL.length} affaires, ${CONSEIL.length} situations, ${THEMES.length} thèmes, ${VERSETS.length} versets et ${QUESTIONS.length} questions de quiz — et vos propres sujets.</p></div>
   <div class="tabs">${tabs.map(([k, l]) => `<button class="chip ${libTab === k ? 'on' : ''}" data-act="libTab" data-t="${k}">${l}</button>`).join('')}</div>
+  ${['debat', 'dilemme', 'tribunal', 'conseil', 'quiz'].includes(libTab) ? `<div class="chips age-filter"><span class="soft">🎂 Âge :</span><button class="chip ${libAge === 'all' ? 'on' : ''}" data-act="libAge" data-val="all">Tout voir</button>${AGES.map(a => `<button class="chip ${libAge === a.id ? 'on' : ''}" data-act="libAge" data-val="${a.id}">${a.icon} ${a.short}</button>`).join('')}</div>` : ''}
   <div class="lib-list">${body || '<div class="empty">Rien ici pour l’instant.</div>'}</div>`;
 };
 function customHTML() {
@@ -950,7 +963,7 @@ const ACT = {
   addRound: () => openModal(`<span class="eyebrow">Manche bonus</span><h2>＋ Ajouter une manche</h2><p class="soft">Elle sera jouée après les manches prévues.</p><div class="mode-pick">${Object.entries(TYPES).map(([k, t]) => `<button data-act="pushRound" data-t="${k}"><span style="font-size:22px">${t.icon}</span><b>${t.name}</b></button>`).join('')}</div><div class="row" style="margin-top:14px"><button class="btn ghost" data-act="closeModal">Fermer</button></div>`),
   pushRound: d => { game.rounds.push(d.t); closeModal(); render(); toast(`${TYPES[d.t].icon} Manche bonus ajoutée`); },
   endGame: () => { if (confirm('Terminer la partie et afficher le podium ?')) endGame(); },
-  replay: () => { const d = { ...draft, mode: game.mode, name: game.name, host: game.host, cat: game.cat, diff: game.diff, time: game.time, nq: game.nq, nv: game.nv, max: game.max, opts: game.opts, teams: game.teams.map(t => t.id), rounds: game.rounds }; const old = game; game = newGame(d); game.code = old.code; game.members = old.members || {}; game.netPin = old.netPin; if (old.mode === 'solo') game.teams = old.teams.map(t => Object.assign(newEntry(t.id, t.name, t.emoji, t.color), { players: [...t.players] })); else game.teams.forEach((t, i) => { t.players = [...old.teams[i].players]; t.name = old.teams[i].name; }); go('lobby'); },
+  replay: () => { const d = { ...draft, mode: game.mode, age: game.age, name: game.name, host: game.host, cat: game.cat, diff: game.diff, time: game.time, nq: game.nq, nv: game.nv, max: game.max, opts: game.opts, teams: game.teams.map(t => t.id), rounds: game.rounds }; const old = game; game = newGame(d); game.code = old.code; game.members = old.members || {}; game.netPin = old.netPin; if (old.mode === 'solo') game.teams = old.teams.map(t => Object.assign(newEntry(t.id, t.name, t.emoji, t.color), { players: [...t.players] })); else game.teams.forEach((t, i) => { t.players = [...old.teams[i].players]; t.name = old.teams[i].name; }); go('lobby'); },
   exportCSV: () => {
     const rows = [['Équipe', 'Score', 'Références', 'Arguments', 'Respect', 'Buzzer', 'Joueurs']].concat([...game.teams].sort((a, b) => b.score - a.score).map(t => [t.name, t.score, t.stats.ref || 0, t.stats.arg || 0, t.stats.respect || 0, t.stats.buzz || 0, t.players.join(', ')]));
     download(`resultats-${game.name.replace(/[^\w-]+/g, '_')}.csv`, '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n'), 'text/csv');
@@ -975,6 +988,8 @@ const ACT = {
   },
   // Bibliothèque
   libTab: d => { libTab = d.t; render(); },
+  libAge: d => { libAge = d.val; render(); },
+  setAge: d => { P.age = d.val; saveP(); render(); toast(`${ageOf(d.val).icon} Questions adaptées : ${ageOf(d.val).name}`); },
   customKind: d => { customKind = d.k; render(); },
   quickPlay: d => {
     if (game && game.started && !game.over && !confirm('Remplacer la partie en cours ?')) return;
@@ -1056,7 +1071,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (view === 'battle' && battle) {
-    if (battle.state === 'q') { const k = n >= 1 && n <= 4 ? n - 1 : 'abcd'.indexOf(e.key.toLowerCase()); if (k >= 0 && e.key.length === 1) { e.preventDefault(); answerBattle(k); } }
+    if (battle.state === 'q') { const no = battle.qs[battle.i % battle.qs.length].order.length, k = n >= 1 && n <= no ? n - 1 : 'abcd'.slice(0, no).indexOf(e.key.toLowerCase()); if (k >= 0 && e.key.length === 1) { e.preventDefault(); answerBattle(k); } }
     else if (battle.state === 'a' && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); battleNext(); }
   }
 });

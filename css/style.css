@@ -497,3 +497,7 @@ body.remote .view { padding: 14px 12px 40px; }
 .ch-story summary { cursor: pointer; font-weight: 700; color: var(--gold, #F4B400); }
 .ch-story ul { margin: 8px 0 0; padding-left: 18px; line-height: 1.6; }
 .ch-story li span { color: #C9D3F0; }
+
+/* Filtre par tranche d'âge (bibliothèque) */
+.age-filter { margin: -4px 0 14px; align-items: center; }
+.age-filter .chip { font-size: 13px; padding: 5px 10px; }

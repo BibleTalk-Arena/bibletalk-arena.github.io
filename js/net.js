@@ -79,6 +79,7 @@ const NET = {
     const r = game.round;
     if (d.t === 'buzz' && m.role === 'player' && view === 'game' && r && (r.type === 'quiz' || r.type === 'verset')) buzz(m.team, m.name);
     if (d.t === 'pick' && m.role === 'player' && view === 'game' && r && r.type === 'quiz') pickAnswer(Number(d.k), m.team);
+    if (d.t === 'hint' && m.role === 'player' && view === 'game' && r && r.type === 'quiz') useHint(m.team);
     if (d.t === 'vote' && m.role === 'player') this.vote(m, String(d.key), Number(d.i));
     if (d.t === 'act' && m.role === 'mc') this.remote(String(d.act), d.d || {});
   },
@@ -149,7 +150,7 @@ const NET = {
     arr[i]++; nv[m.cid] = i; render();
   },
   remote(act, d) {
-    const allowed = ['launch', 'judge', 'reveal', 'nextQ', 'swap', 'step', 'tToggle', 'tAdd', 'tReset', 'award', 'adj', 'vcrit', 'undo', 'voteWin', 'verdict', 'startGame', 'banner'];
+    const allowed = ['skipRead', 'hint', 'launch', 'judge', 'reveal', 'nextQ', 'swap', 'step', 'tToggle', 'tAdd', 'tReset', 'award', 'adj', 'vcrit', 'undo', 'voteWin', 'verdict', 'startGame', 'banner'];
     if (!allowed.includes(act) || !ACT[act]) return;
     if (act === 'startGame' ? view !== 'lobby' : view !== 'game') return;
     ACT[act](Object.fromEntries(Object.entries(d).map(([k, v]) => [k, String(v)])));
@@ -159,9 +160,10 @@ const NET = {
     const out = [];
     if (r.type === 'quiz' || r.type === 'verset') {
       if (r.state === 'ready') out.push(C('launch', r.type === 'quiz' ? '▶ Lancer la question' : '▶ Afficher le verset', {}, 'gold'), C('swap', '🔀 Changer'), C('nextQ', 'Passer'));
-      if (r.state === 'open') out.push(C('reveal', 'Révéler la réponse'));
+      if (r.state === 'reading') out.push(C('skipRead', '⏩ Ouvrir les buzzers', {}, 'gold'));
+      if (r.state === 'open') out.push(C('reveal', r.type === 'quiz' && isRace() ? '⏹ Arrêter et révéler' : 'Révéler la réponse'));
       if (r.state === 'buzzed') {
-        if (r.type === 'quiz') out.push(C('judge', '✔ Bonne réponse', { ok: 1 }, 'green'), C('judge', '✖ Mauvaise réponse', { ok: 0 }, 'red'));
+        if (r.type === 'quiz') out.push(C('judge', '✔ Bonne réponse (oral)', { ok: 1 }, 'green'), C('judge', '✖ Mauvaise réponse (oral)', { ok: 0 }, 'red'));
         else { VERSE_CRIT.forEach(c => { if (!r.crit[r.buzz + '_' + c.k]) out.push(C('vcrit', `✔ ${c.name} +${c.pts}`, { c: c.k }, 'green')); }); out.push(C('judge', '✖ Rien de juste', { ok: 0 }, 'red'), C('reveal', 'Révéler')); }
       }
       if (r.state === 'timeout' && r.type === 'verset') out.push(C('reveal', 'Révéler la référence'));
@@ -189,7 +191,7 @@ const NET = {
     if (r.type === 'quiz' || r.type === 'verset') {
       Object.assign(s, { state: r.state, locked: r.locked, buzz: r.buzz, buzzName: r.buzzName || '', qi: r.qi, qn: (r.qs || r.vs).length, key: game.ri + '-' + r.qi });
       if (r.state !== 'ready') {
-        if (r.type === 'quiz') { const cur = r.qs[r.qi], q = QBYID[cur.id]; s.q = q.q; s.opts = cur.order.map(oi => q.a[oi]); s.wrong = r.wrong || []; if (r.state === 'revealed' || r.state === 'timeout') { s.answer = q.a[0]; s.ref = q.r; } }
+        if (r.type === 'quiz') { const cur = r.qs[r.qi], q = QBYID[cur.id]; s.q = q.q; s.opts = cur.order.map(oi => q.a[oi]); s.wrong = r.wrong || []; s.race = isRace(); const h = r.hint || { n: 0, ref: false, elim: [] }; s.hint = { n: h.n, ref: h.ref ? hintRefText(q) : '', elim: h.elim, cost: HINT_COST[h.n] || 0, avail: game.opts.hints !== false && hintInfo(cur, h, r.wrong || []).avail }; if (m && r.answers && r.answers[m.team]) s.mine = r.answers[m.team].k; if (r.results) s.results = r.results; if (r.state === 'revealed' || r.state === 'timeout') { s.answer = q.a[0]; s.ref = q.r; } }
         else { const v = getItem('verset', r.vs[r.qi]); s.q = '« ' + v.t + ' »'; if (r.state === 'revealed') { s.answer = v.ctx; s.ref = v.r; } }
       }
     } else {
@@ -365,8 +367,12 @@ function joinLive() {
       const lockedMine = myT && s.locked.includes(you.team);
       if (s.state === 'ready') h += `<div class="card center"><div style="font-size:40px">🎯</div><p>${s.type === 'quiz' ? 'Question' : 'Verset'} ${s.qi + 1} / ${s.qn}<br><b>Prépare-toi à buzzer…</b></p></div>`;
       else {
-        h += `<div class="card"><div class="j-q ${s.type === 'verset' ? 'verse-sm' : ''}">${esc(s.q)}</div>${s.opts ? `<div class="j-opts">${s.opts.map((o, k) => { const bad = (s.wrong || []).includes(k), pick = s.state === 'buzzed' && s.buzz === you.team && !mc && !bad && !J.pickSent; return pick ? `<button data-act="jPick" data-k="${k}"><b>${'ABCD'[k]}</b> ${esc(o)}</button>` : `<div class="${s.answer && o === s.answer ? 'good' : bad ? 'bad' : ''}"><b>${'ABCD'[k]}</b> ${esc(o)}</div>`; }).join('')}</div>` : ''}</div>`;
+        h += `<div class="card"><div class="j-q ${s.type === 'verset' ? 'verse-sm' : ''}">${esc(s.q)}</div>${s.opts ? `<div class="j-opts">${s.opts.map((o, k) => { const bad = (s.wrong || []).includes(k), el = s.hint && s.hint.elim.includes(k), pick = s.state === 'buzzed' && s.buzz === you.team && !mc && !bad && !el && !J.pickSent; return pick ? `<button data-act="jPick" data-k="${k}"><b>${'ABCD'[k]}</b> ${esc(o)}</button>` : `<div class="${s.answer && o === s.answer ? 'good' : bad || el ? 'bad' : s.mine === k ? 'mine' : ''}"><b>${'ABCD'[k]}</b> ${esc(o)}</div>`; }).join('')}</div>` : ''}${s.hint && s.hint.ref && !s.answer ? `<div class="hint-box">💡 ${esc(s.hint.ref)}</div>` : ''}</div>`;
+        if (s.state === 'reading') h += `<div class="card center soft">📖 Lis bien la question… le buzzer s’ouvre dans un instant.</div>`;
+        if (s.type === 'quiz' && s.mine !== undefined && !s.results) h += `<div class="card center">🔒 ${s.mine != null ? 'Réponse ' + 'ABCD'[s.mine] + ' enregistrée' : 'Réponse donnée à l’oral'} — résultat à la fin de la question</div>`;
+        if (s.results && myT) { const me = s.results.find(x => x.ti === you.team); h += `<div class="card center"><b>${me ? (me.ok ? `✅ Bonne réponse (${me.pos === 0 ? '1re' : me.pos + 1 + 'e'}) · +${me.pts} points` : '❌ Mauvaise réponse') : 'Pas de réponse cette fois'}</b></div>`; }
         if (s.state === 'open' && !mc) h += lockedMine ? `<div class="card center soft">${s.solo ? 'Tu as déjà tenté ta chance' : 'Ton équipe a déjà tenté sa chance'} sur cette question.</div>` : `<button class="j-buzz" style="--c:${myT.color}" data-act="jBuzz" ${J.buzzSent ? 'disabled' : ''}>${J.buzzSent ? '…' : '🔔<br>BUZZ !'}</button>`;
+        if (s.state === 'buzzed' && s.type === 'quiz' && s.buzz === you.team && !mc && s.hint && s.hint.avail) h += `<button class="btn ghost" style="width:100%;margin-bottom:8px" data-act="jHint">💡 Indice ${s.hint.cost ? '(−' + s.hint.cost + ' points)' : '(gratuit)'} · ${s.hint.n}/3</button>`;
         if (s.state === 'buzzed') { const bt = s.teams[s.buzz], mine = s.buzz === you.team; h += `<div class="buzzed" style="--c:${bt.color}">${mine ? (s.solo ? '🎤 À toi !' : '🎤 À vous !') : `🔔 ${bt.emoji} ${esc(bt.name)}`}<small>${s.buzzName ? esc(s.buzzName) + ' a buzzé' : ''}${mine ? (s.type === 'quiz' ? (s.solo ? ' · choisis ta réponse ci-dessus' : ' · choisissez votre réponse ci-dessus') : (s.solo ? ' · réponds à voix haute' : ' · répondez à voix haute')) : ''}</small></div>`; }
         if (s.answer || s.ref) h += `<div class="answer">${s.type === 'quiz' ? '✅ ' + esc(s.answer) : ''} ${s.ref ? refLink(s.ref) : ''}${s.type === 'verset' && s.answer ? `<span class="soft">${esc(s.answer)}</span>` : ''}</div>`;
         if (s.state === 'timeout') h += `<p class="hint">⏰ Temps écoulé</p>`;
@@ -405,6 +411,7 @@ Object.assign(ACT, {
   jRetry: () => { JOIN.err = ''; JOIN.start(); },
   jBuzz: () => { if (JOIN.buzzSent) return; if (JOIN.send({ t: 'buzz' })) { JOIN.buzzSent = true; if (navigator.vibrate) navigator.vibrate(60); SFX.buzz(); render(); } },
   jPick: d => { if (JOIN.pickSent) return; if (JOIN.send({ t: 'pick', k: Number(d.k) })) { JOIN.pickSent = true; if (navigator.vibrate) navigator.vibrate(40); render(); } },
+  jHint: () => { JOIN.send({ t: 'hint' }); },
   jVote: d => { if (JOIN.send({ t: 'vote', key: d.key, i: Number(d.i) })) { JOIN.s.myVote = Number(d.i); render(); } },
   jAct: d => { const c = JOIN.s && JOIN.s.controls && JOIN.s.controls[Number(d.i)]; if (c) JOIN.send({ t: 'act', act: c.act, d: c.d }); },
   jAward: d => JOIN.send({ t: 'act', act: d.stat ? 'award' : 'adj', d: { ti: d.ti, pts: d.pts, stat: d.stat || '', label: d.label } }),

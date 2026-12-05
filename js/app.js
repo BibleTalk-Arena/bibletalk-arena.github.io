@@ -24,18 +24,21 @@ const saveP = () => store.set('profile', P);
 let settings = Object.assign({ sound: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 let history = store.get('history', []);
-let custom = Object.assign({ debat: [], dilemme: [] }, store.get('custom', {}));
+let custom = Object.assign({ debat: [], dilemme: [], verset: [] }, store.get('custom', {}));
 const saveCustom = () => store.set('custom', custom);
 let game = store.get('game', null);
 let battle = null;
 let view = 'home';
 let libTab = 'debat', libAge = 'all', libQBy = 'theme';
 let customKind = 'debat';
-const defDraft = () => ({ name: 'Soirée Jeunesse', host: '', cat: 'all', diff: 'inter', time: 30, teams: ['daniel', 'esther', 'joseph', 'paul'], rounds: ['quiz', 'debat', 'tribunal', 'verset'], nq: 8, nv: 3, max: 0, maxV: 2, mode: 'team', age: 'mix', opts: { live: true, speed: true, cards: true, choose: false } });
+const defDraft = () => ({ name: 'Soirée Jeunesse', host: '', cat: 'all', diff: 'inter', time: 30, teams: ['daniel', 'esther', 'joseph', 'paul'], rounds: ['quiz', 'debat', 'tribunal', 'verset'], nq: 8, nv: 3, max: 0, maxV: 2, mode: 'team', age: 'mix', opts: { live: true, speed: true, cards: true, choose: false, hints: true, read: 'auto' } });
 let draft = Object.assign(defDraft(), store.get('draft', {}));
 draft.teams = (draft.teams || []).filter(id => TEAMS.some(t => t.id === id));
 draft.opts = Object.assign(defDraft().opts, draft.opts);
 if (draft.maxV !== 2) { draft.max = 0; draft.maxV = 2; } // joueurs illimités par défaut
+// Filtre des questions (remplace l'ancienne « catégorie »), préparation et contextes
+if (!draft.qf) { const c = draft.cat || 'all'; draft.qf = { part: c === 'at' || c === 'nt' ? c : 'all', books: [], periods: [], themes: c.startsWith('th:') ? [c.slice(3)] : [], passages: '' }; }
+draft.plan = draft.plan || {}; draft.ctx = draft.ctx || [];
 // Capacité : 0 = illimitée
 const isFull = n => game.max > 0 && n >= game.max;
 const capLabel = m => m > 0 ? m + ' joueurs' : '♾️ Illimité';
@@ -62,7 +65,7 @@ function fitTeams(quiet) {
   const m = maxTeams(draft.rounds);
   if (draft.teams.length > m) { draft.teams = draft.teams.slice(0, m); if (!quiet) toast(`👥 Équipes réduites à ${m} pour les manches choisies`); }
 }
-const VERSE_CRIT = [{ k: 'ref', name: 'Référence', pts: 50 }, { k: 'ctx', name: 'Contexte', pts: 30 }, { k: 'arg', name: 'Application', pts: 20 }];
+const VERSE_CRIT = [{ k: 'ref', name: 'Référence', pts: 20 }, { k: 'ctx', name: 'Contexte', pts: 10 }, { k: 'arg', name: 'Application', pts: 10 }];
 const PHASES = {
   debat: () => [{ k: 'intro', label: 'Question & vote d’ouverture' }, { k: 'prep', label: 'Préparation en équipe', dur: 60 }, { k: 'argue', label: 'Argumentation', dur: 60, each: true }, { k: 'vote', label: 'Vote de la salle' }, { k: 'enrich', label: 'Pour aller plus loin' }],
   dilemme: () => [{ k: 'intro', label: 'La situation' }, { k: 'prep', label: 'Réflexion en équipe', dur: 120 }, { k: 'choose', label: 'Choix des équipes' }, { k: 'argue', label: 'Présentation', dur: 60, each: true }, { k: 'enrich', label: 'Pour aller plus loin' }],
@@ -182,7 +185,7 @@ const confetti = {
 };
 
 /* ================= Contenus ================= */
-const poolOf = type => ({ debat: DEBATS.concat(custom.debat), dilemme: DILEMMES.concat(custom.dilemme), tribunal: TRIBUNAL, conseil: CONSEIL, verset: VERSETS }[type] || []);
+const poolOf = type => ({ debat: DEBATS.concat(custom.debat), dilemme: DILEMMES.concat(custom.dilemme), tribunal: TRIBUNAL, conseil: CONSEIL, verset: VERSETS.concat(custom.verset || []) }[type] || []);
 const getItem = (type, id) => poolOf(type).find(x => x.id === id) || poolOf(type)[0];
 const teamColor = i => game.teams[i].color;
 
@@ -190,20 +193,28 @@ function pickItem(type) {
   if (game.forced && game.forced.type === type && !game.used.includes(game.forced.id) && poolOf(type).some(x => x.id === game.forced.id)) {
     game.used.push(game.forced.id); return game.forced.id;
   }
-  // On ne garde que les sujets adaptés à la tranche d'âge (sinon, tous)
-  const fit = poolOf(type).filter(x => fitsAge(x, game.age)), all = fit.length ? fit : poolOf(type), fresh = all.filter(x => !game.used.includes(x.id));
+  // Sujets préparés par l'animateur, dans l'ordre choisi
+  const planned = ((game.plan || {})[type] || []).find(id => !game.used.includes(id) && poolOf(type).some(x => x.id === id));
+  if (planned) { game.used.push(planned); return planned; }
+  // Sinon : sujets adaptés à la tranche d'âge, puis aux contextes choisis (école, travail, réseaux…)
+  const fitA = poolOf(type).filter(x => fitsAge(x, game.age)), fitC = fitA.filter(x => fitsCtx(x, game.ctx));
+  const all = fitC.length ? fitC : fitA.length ? fitA : poolOf(type), fresh = all.filter(x => !game.used.includes(x.id));
   const it = rand(fresh.length ? fresh : all); game.used.push(it.id); return it.id;
 }
 function pickVerses(n) { const ids = []; for (let i = 0; i < n; i++) ids.push(pickItem('verset')); return ids; }
 function pickQuestions(n, exclude = []) {
-  const base = QUESTIONS.filter(q => inCat(q, game.cat));
-  // Niveaux de questions selon la tranche d'âge et la difficulté ; à défaut, les niveaux les plus proches
+  // 1) questions préparées par l'animateur, dans l'ordre
+  const planned = ((game.plan || {}).quiz || []).map(id => QBYID[id]).filter(q => q && !game.used.includes(q.id) && !exclude.includes(q.id));
+  const picked = planned.slice(0, n);
+  // 2) puis UNIQUEMENT les questions du filtre (partie, livres, périodes, thèmes, passages), adaptées à l'âge
+  let base = QUESTIONS.filter(q => qMatch(q, game.qf) && sensOk(q, game.age) && !picked.includes(q));
+  if (!base.length && !picked.length) { base = QUESTIONS.filter(q => sensOk(q, game.age)); toast('⚠️ Aucune question ne correspond au filtre : questions de toute la Bible'); }
   const lv = ageLevels(game.age, game.diff), okDiff = q => lv.includes(q.d), dist = q => Math.min(...lv.map(l => Math.abs(l - q.d)));
   const notUsed = q => !game.used.includes(q.id) && !exclude.includes(q.id);
   let pool = shuffle(base.filter(q => okDiff(q) && notUsed(q)));
-  if (pool.length < n) pool = pool.concat(shuffle(base.filter(q => !okDiff(q) && notUsed(q))).sort((a, b) => dist(a) - dist(b)));
-  if (pool.length < n) pool = pool.concat(shuffle(base.filter(q => !pool.includes(q) && !exclude.includes(q.id))));
-  const picked = pool.slice(0, n); picked.forEach(q => game.used.push(q.id)); return picked;
+  if (picked.length + pool.length < n) pool = pool.concat(shuffle(base.filter(q => !okDiff(q) && notUsed(q))).sort((a, b) => dist(a) - dist(b)));
+  if (picked.length + pool.length < n) pool = pool.concat(shuffle(base.filter(q => !pool.includes(q) && !exclude.includes(q.id))));
+  const out = picked.concat(pool.slice(0, n - picked.length)); out.forEach(q => game.used.push(q.id)); return out;
 }
 
 /* ================= Partie multijoueur ================= */
@@ -224,7 +235,7 @@ const charOf = (r, i) => r.chars[i] || (r.chars[i] = rand(CHARACTERS).id);
 function newGame(d, forced = null) {
   return {
     name: d.name.trim() || 'Salle BibleTalk', host: d.host.trim(), code: String(Math.floor(100000 + Math.random() * 900000)),
-    age: d.age || 'mix', cat: d.cat, diff: d.diff, time: d.time, nq: d.nq, nv: d.nv, max: d.max, opts: { ...d.opts },
+    age: d.age || 'mix', cat: d.cat, qf: JSON.parse(JSON.stringify(d.qf || { part: 'all', books: [], periods: [], themes: [], passages: '' })), plan: JSON.parse(JSON.stringify(d.plan || {})), ctx: [...(d.ctx || [])], diff: d.diff, time: d.time, nq: d.nq, nv: d.nv, max: d.max, opts: { ...d.opts },
     mode: d.mode === 'solo' ? 'solo' : 'team',
     teams: d.mode === 'solo' ? [] : d.teams.slice(0, maxTeams(d.rounds)).map(id => { const T = TEAMS.find(t => t.id === id); return newEntry(id, T.name, T.emoji, T.color); }),
     rounds: [...d.rounds], forced, members: {}, ri: -1, round: null, used: [], undo: [], log: [], banner: '', over: false, saved: false, created: Date.now(),
@@ -297,44 +308,105 @@ function undo() {
 /* --- Quiz & verset (buzzer) --- */
 // Temps de réponse adapté à l'âge (plus long pour les enfants)
 const qTime = () => Math.round(game.time * ageOf(game.age).time);
+// Points du quiz (plus modestes, comparables aux autres manches)
+const QPTS = { classic: 20, ranks: [20, 15, 10, 5] };
+const HINT_COST = [0, 5, 10];   // indices en partie : le 1er est gratuit, puis −5 et −10 points (3 maximum)
+const isRace = () => !!(game && game.opts.speed); // « rapidité » : tout le monde peut répondre, points selon l'ordre
+const ordLabel = i => i === 0 ? '1re' : (i + 1) + 'e';
+// Temps de lecture avant l'ouverture des buzzers (évite de buzzer sans avoir lu)
+function readSeconds(r) {
+  const o = game.opts.read == null ? 'auto' : game.opts.read;
+  if (o !== 'auto') return Number(o) || 0;
+  let words;
+  if (r.type === 'quiz') { const cur = r.qs[r.qi], q = QBYID[cur.id]; words = (q.q + ' ' + cur.order.map(i => q.a[i]).join(' ')).split(/\s+/).length; }
+  else words = getItem('verset', r.vs[r.qi]).t.split(/\s+/).length;
+  return Math.min(15, Math.max(3, Math.round((2 + words / 4) * ageOf(game.age).time)));
+}
+function resetQ(r) { r.locked = []; r.buzz = null; r.wrong = []; r.answers = {}; r.order = []; r.results = null; r.hint = { n: 0, ref: false, elim: [] }; r.crit = {}; }
 function launchQ() {
-  const r = game.round; r.state = 'open'; r.locked = []; r.buzz = null; r.wrong = [];
+  const r = game.round; resetQ(r);
+  const rs = readSeconds(r);
+  if (rs > 0) { r.state = 'reading'; timer.set(rs, '📖 Lecture — buzzers fermés', () => { if (game.round === r && r.state === 'reading') openBuzzers(); }); timer.start(); render(); }
+  else openBuzzers();
+}
+function openBuzzers() {
+  const r = game.round; if (!r || (r.state !== 'reading' && r.state !== 'ready')) return;
+  r.state = 'open';
   const dur = r.type === 'verset' ? Math.max(45, qTime()) : qTime();
-  timer.set(dur, r.type === 'verset' ? 'Trouvez la référence' : 'Temps de réponse', () => { if (game.round === r && r.state === 'open') { r.state = 'timeout'; render(); } });
+  timer.set(dur, r.type === 'verset' ? 'Trouvez la référence' : 'Temps de réponse', () => { if (game.round === r && r.state === 'open') endQuestion(); });
   timer.start(); render();
 }
+function endQuestion() { const r = game.round; if (r.type === 'quiz' && isRace()) return revealRace(); r.state = 'timeout'; render(); }
 function buzz(ti, who = null) {
   const r = game.round;
   if (!r || r.state !== 'open' || r.locked.includes(ti)) return;
   r.state = 'buzzed'; r.buzz = ti; r.buzzName = who; r.buzzLeft = timer.left; timer.stop(); SFX.buzz(); render();
 }
-// Après avoir buzzé, le joueur choisit sa réponse (écran, touches A à D ou téléphone) : correction automatique
+// Après avoir buzzé, le joueur choisit sa réponse (écran, touches A à D ou téléphone)
 function pickAnswer(k, ti = null) {
   const r = game.round; if (!r || r.type !== 'quiz' || r.state !== 'buzzed') return;
   if (ti != null && ti !== r.buzz) return;
-  const cur = r.qs[r.qi]; r.wrong = r.wrong || [];
-  if (!(k >= 0 && k < cur.order.length) || r.wrong.includes(k)) return;
+  const cur = r.qs[r.qi], h = r.hint || { elim: [] };
+  if (!(k >= 0 && k < cur.order.length) || r.wrong.includes(k) || h.elim.includes(k)) return;
   const ok = cur.order[k] === 0;
+  if (isRace()) return recordRace(r.buzz, { k, ok });
   if (!ok) { r.wrong.push(k); toast(`✖ ${'ABCD'[k]} — ${QBYID[cur.id].a[cur.order[k]]} : mauvaise réponse`); }
   judge(ok);
 }
+// Mode rapidité : chaque équipe répond à son tour, la réponse reste secrète jusqu'à la fin
+function recordRace(ti, ans) {
+  const r = game.round, t = game.teams[ti];
+  r.answers[ti] = ans; r.order.push(ti); r.locked.push(ti); r.buzz = null;
+  game.log.unshift(`${t.emoji} ${t.name} · réponse enregistrée`);
+  if (r.locked.length >= game.teams.length || timer.left <= 0) revealRace();
+  else { r.state = 'open'; timer.start(); render(); }
+}
+function revealRace() {
+  const r = game.round; timer.stop();
+  let rank = 0;
+  r.results = r.order.map(ti => { const a = r.answers[ti]; let pts = 0, pos = null; if (a.ok) { pos = rank; pts = QPTS.ranks[Math.min(rank, QPTS.ranks.length - 1)]; rank++; } return { ti, k: a.k, ok: a.ok, pts, pos }; });
+  r.state = 'revealed'; r.buzz = null;
+  if (rank) SFX.good(); else SFX.bad();
+  r.results.forEach(x => { if (x.pts) award(x.ti, x.pts, 'buzz', `Bonne réponse (${ordLabel(x.pos)})`); });
+  render();
+}
 function judge(ok) {
   const r = game.round, ti = r.buzz; if (ti == null) return;
+  if (r.type === 'quiz' && isRace()) return recordRace(ti, { k: null, ok, oral: true });
   if (ok) {
-    const bonus = game.opts.speed ? Math.min(50, Math.round(50 * r.buzzLeft / qTime())) : 0;
     SFX.good(); r.state = 'revealed';
-    award(ti, 100 + bonus, 'buzz', 'Bonne réponse' + (bonus ? ` (+${bonus} rapidité)` : ''));
+    award(ti, QPTS.classic, 'buzz', 'Bonne réponse');
   } else {
     SFX.bad(); r.locked.push(ti); r.buzz = null;
     game.log.unshift(`${game.teams[ti].emoji} ${game.teams[ti].name} · mauvaise réponse`);
-    if (r.locked.length >= game.teams.length || timer.left <= 0) r.state = 'timeout';
-    else { r.state = 'open'; timer.start(); }
-    render();
+    if (r.locked.length >= game.teams.length || timer.left <= 0) endQuestion();
+    else { r.state = 'open'; timer.start(); render(); }
   }
 }
+// Indices : 1) le livre et le chapitre, 2) et 3) une mauvaise réponse retirée — le 1er est gratuit
+const hintRefText = q => { const p = parseRef(q.r); return p ? `Cherche dans ${BOOKS_FR[p.b - 1]}, chapitre ${p.c}` : ''; };
+function hintInfo(cur, h, wrong = []) {
+  const q = QBYID[cur.id], wrongLeft = cur.order.map((_, k) => k).filter(k => cur.order[k] !== 0 && !h.elim.includes(k) && !wrong.includes(k));
+  const canRef = !h.ref && !!parseRef(q.r), canElim = wrongLeft.length > 1;
+  return { avail: h.n < 3 && (canRef || canElim), canRef, wrongLeft };
+}
+function applyHint(cur, h, wrong) {
+  const hi = hintInfo(cur, h, wrong); if (!hi.avail) return false;
+  if (hi.canRef) h.ref = true; else h.elim.push(rand(hi.wrongLeft));
+  h.n++; return true;
+}
+function useHint(ti = null) {
+  const r = game.round; if (!r || r.type !== 'quiz' || r.state !== 'buzzed' || game.opts.hints === false) return;
+  if (ti != null && ti !== r.buzz) return;
+  const cur = r.qs[r.qi], cost = HINT_COST[r.hint.n] || 0;
+  if (!hintInfo(cur, r.hint, r.wrong).avail) return toast('Plus d’indice possible pour cette question');
+  applyHint(cur, r.hint, r.wrong);
+  if (cost) award(r.buzz, -cost, null, `Indice n°${r.hint.n}`); else { toast('💡 Indice gratuit'); render(); }
+}
+const hintBtn = (r) => { if (game.opts.hints === false || r.type !== 'quiz') return ''; const h = r.hint, ok = hintInfo(r.qs[r.qi], h, r.wrong).avail, c = HINT_COST[h.n] || 0; return `<button class="btn ghost" data-act="hint" ${ok ? '' : 'disabled'}>💡 Indice ${ok ? (c ? `(−${c} pts)` : '(gratuit)') : ''} <small>${h.n}/3</small></button>`; };
 function nextQ() {
   const r = game.round, len = r.type === 'quiz' ? r.qs.length : r.vs.length;
-  if (r.qi < len - 1) { r.qi++; r.state = 'ready'; r.locked = []; r.buzz = null; r.wrong = []; r.crit = {}; timer.set(0); render(); }
+  if (r.qi < len - 1) { r.qi++; r.state = 'ready'; resetQ(r); timer.set(0); render(); }
   else nextRound();
 }
 function swapItem() {
@@ -407,6 +479,7 @@ VIEWS.create = () => {
   return `
   <div class="page-head"><span class="eyebrow">Multijoueur local</span><h1>⚔️ Création de salle</h1><p>Un seul écran projeté, des équipes qui buzzent au clavier ou à l’écran, et vous aux commandes. Aucune connexion Internet nécessaire.</p></div>
   ${game && game.started && !game.over ? `<div class="card resume"><span>⚠️</span><div class="soft">Une partie est en cours (<b>${esc(game.name)}</b>). Créer une nouvelle salle la remplacera.</div><span class="sp"></span><button class="btn small" data-act="go" data-v="game">Reprendre</button></div>` : ''}
+  ${sessionsHTML()}
   <div class="create">
     <div class="card">
       <div class="grid2">
@@ -417,9 +490,7 @@ VIEWS.create = () => {
         <div class="mode-pick">${Object.entries(TYPES).map(([k, t]) => { const i = d.rounds.indexOf(k); return `<button class="${i >= 0 ? 'on' : ''}" data-act="draftRound" data-t="${k}">${i >= 0 ? `<span class="ord">${i + 1}</span>` : ''}<span style="font-size:22px">${t.icon}</span><b>${t.name}</b><small>≈ ${t.est({ ...d })} min · 👥 max ${TEAM_MAX[k]} équipes</small></button>`; }).join('')}</div>
       </div>
       <div class="field"><span class="lbl">🎂 Tranche d’âge <small>— les questions, les sujets et le temps de réponse s’adaptent</small></span><div class="chips">${AGES.map(a => `<button class="chip ${d.age === a.id ? 'on' : ''}" data-act="draft" data-k="age" data-val="${a.id}">${a.icon} ${a.name}</button>`).join('')}</div><p class="soft" style="margin:8px 0 0">${esc(ageOf(d.age).desc)}</p></div>
-      <div class="field"><span class="lbl">📚 Catégorie des questions</span><span class="soft sub-lbl">Par partie de la Bible</span><div class="chips">${Object.entries(CATS).filter(([, c]) => c.g === 'part').map(([k, c]) => `<button class="chip ${d.cat === k ? 'on' : ''}" data-act="draft" data-k="cat" data-val="${k}">${c.name}</button>`).join('')}</div>
-        <span class="soft sub-lbl">Par livre ou période</span><div class="chips">${Object.entries(CATS).filter(([, c]) => c.g === 'book').map(([k, c]) => `<button class="chip ${d.cat === k ? 'on' : ''}" data-act="draft" data-k="cat" data-val="${k}">${c.name}</button>`).join('')}</div>
-        <span class="soft sub-lbl">🎯 Par thème</span><div class="chips">${QTHEMES.map(t => `<button class="chip ${d.cat === 'th:' + t.id ? 'on' : ''}" data-act="draft" data-k="cat" data-val="th:${t.id}">${t.icon} ${t.name} <small>${questionsOfTheme(t.id).length}</small></button>`).join('')}</div></div>
+      ${qfFieldHTML(d)}
       <div class="field"><span class="lbl">🎯 Difficulté</span><div class="chips">${[['debutant', '🟢 Débutant'], ['inter', '🟡 Intermédiaire'], ['expert', '🔴 Expert']].map(([k, l]) => `<button class="chip ${d.diff === k ? 'on' : ''}" data-act="draft" data-k="diff" data-val="${k}">${l}</button>`).join('')}</div></div>
       <div class="grid2">
         <div class="field"><span class="lbl">⏱ Temps par question</span><div class="chips">${[15, 30, 45, 60].map(s => `<button class="chip ${d.time === s ? 'on' : ''}" data-act="draft" data-k="time" data-val="${s}" data-num="1">${s} s</button>`).join('')}</div></div>
@@ -431,12 +502,15 @@ VIEWS.create = () => {
         <div class="row" style="margin-bottom:8px"><span class="soft">Nombre d’équipes :</span>${Array.from({ length: maxTeams(d.rounds) - 1 }, (_, i) => i + 2).map(n => `<button class="chip ${d.teams.length === n ? 'on' : ''}" data-act="teamCount" data-n="${n}">${n}</button>`).join('')}<button class="chip" data-act="teamShuffle">🎲 Noms au hasard</button></div>
         <div class="chips">${TEAMS.map(t => { const i = d.teams.indexOf(t.id); return `<button class="chip team ${i >= 0 ? 'on' : ''}" style="--c:${t.color}" data-act="draftTeam" data-id="${t.id}">${t.emoji} ${t.name}${i >= 0 ? ` <kbd>${i + 1}</kbd>` : ''}</button>`; }).join('')}</div>
         <button class="toggle ${d.opts.choose ? 'on' : ''}" data-act="draftOpt" data-k="choose" style="margin-top:10px"><span class="sw"></span>Laisser les joueurs choisir leur équipe (sinon : répartition au hasard via QR code)</button></div>`}
+      ${ctxFieldHTML(d)}
+      ${planFieldHTML(d)}
       <div class="grid2">
-        <div class="field"><span class="lbl">🔍 Versets mystère</span><div class="chips">${[3, 5].map(s => `<button class="chip ${d.nv === s ? 'on' : ''}" data-act="draft" data-k="nv" data-val="${s}" data-num="1">${s} versets</button>`).join('')}</div></div>
+        <div class="field"><span class="lbl">🔍 Versets mystère <small>— retrouver la référence d’un verset</small></span><div class="chips">${[3, 5].map(s => `<button class="chip ${d.nv === s ? 'on' : ''}" data-act="draft" data-k="nv" data-val="${s}" data-num="1">${s} versets</button>`).join('')}</div></div>
         <div class="field"><span class="lbl">👤 Nombre de joueurs</span><div class="chips">${[0, 20, 50, 100, 200].map(m => `<button class="chip ${d.max === m ? 'on' : ''}" data-act="draft" data-k="max" data-val="${m}" data-num="1">${m ? 'max ' + m : '♾️ Illimité'}</button>`).join('')}</div></div>
       </div>
       <div class="field"><span class="lbl">⚙️ Options</span>
-        ${[['live', 'Classement en direct (les équipes se réordonnent)'], ['speed', 'Bonus rapidité au buzzer (jusqu’à +50)'], ['cards', 'Cartes spéciales : Salomon, Paul, Esther, Daniel']].map(([k, l]) => `<button class="toggle ${d.opts[k] ? 'on' : ''}" data-act="draftOpt" data-k="${k}"><span class="sw"></span>${l}</button>`).join('')}
+        <div class="row" style="margin:4px 0 10px"><span class="soft">📖 Temps de lecture avant le buzzer :</span>${[['auto', 'Auto'], [0, 'Aucun'], [3, '3 s'], [5, '5 s'], [8, '8 s'], [12, '12 s']].map(([v, l]) => `<button class="chip ${String(d.opts.read == null ? 'auto' : d.opts.read) === String(v) ? 'on' : ''}" data-act="draftRead" data-v="${v}">${l}</button>`).join('')}</div>
+        ${[['live', 'Classement en direct (les équipes se réordonnent)'], ['speed', 'Rapidité : après un buzz, les autres peuvent aussi buzzer et répondre (réponses secrètes ; points selon l’ordre des bonnes réponses : 20, 15, 10, 5)'], ['hints', 'Indices au quiz : le 1er gratuit, puis −5 et −10 points (3 maximum)'], ['cards', 'Cartes spéciales : Salomon, Paul, Esther, Daniel']].map(([k, l]) => `<button class="toggle ${d.opts[k] ? 'on' : ''}" data-act="draftOpt" data-k="${k}"><span class="sw"></span>${l}</button>`).join('')}
         <button class="toggle ${settings.sound ? 'on' : ''}" data-act="sound"><span class="sw"></span>Effets sonores</button>
       </div>
     </div>
@@ -447,7 +521,10 @@ VIEWS.create = () => {
         <li><span>Manches</span><b>${d.rounds.map(t => TYPES[t].icon).join(' ') || '—'}</b></li>
         <li><span>Durée estimée</span><b>≈ ${est} min</b></li>
         <li><span>Âge</span><b>${ageOf(d.age).icon} ${ageOf(d.age).short}</b></li>
-        <li><span>Catégorie</span><b>${catName(d.cat)}</b></li>
+        <li><span>Questions</span><b>${esc(qfSummary(d.qf))}</b></li>
+        ${d.ctx.length ? `<li><span>Contextes</span><b>${d.ctx.map(c => (CONTEXTS.find(x => x.id === c) || {}).icon).join(' ')}</b></li>` : ''}
+        ${Object.values(d.plan || {}).some(a => a && a.length) ? `<li><span>Préparé</span><b>${Object.keys(PLAN_TYPES).filter(t => planOf(d, t).length && d.rounds.includes(t)).map(t => PLAN_TYPES[t].split(' ')[0] + ' ' + planOf(d, t).length).join(' · ') || '—'}</b></li>` : ''}
+        ${d.when ? `<li><span>Date</span><b>${esc(fmtWhen(d.when))}</b></li>` : ''}
         <li><span>Mode</span><b>${d.mode === 'solo' ? '🙋 Individuel' : '👥 ' + d.teams.map(id => TEAMS.find(t => t.id === id).emoji).join(' ')}</b></li>
         <li><span>Capacité</span><b>${capLabel(d.max)}</b></li>
       </ul>
@@ -573,15 +650,21 @@ const STAGE = {
   quiz(r) {
     const cur = r.qs[r.qi], q = QBYID[cur.id], w = WORLDS.find(x => x.id === q.w), show = r.state === 'revealed' || r.state === 'timeout';
     if (r.state === 'ready') return `<div class="waiting"><div><b>Question ${r.qi + 1} / ${r.qs.length}</b>${w.icon} ${w.name} · ${levelLabel(q.d)}<br><br>Appuyez sur <kbd>Espace</kbd> ou « Lancer la question »</div></div>`;
-    return `<div class="q-meta">${w.icon} ${w.name} · ${levelLabel(q.d)}</div>
+    const h = r.hint || { n: 0, ref: false, elim: [] }, res = r.results || [];
+    const pickedBy = k => res.filter(x => x.k === k).map(x => game.teams[x.ti].emoji).join('');
+    return `<div class="q-meta">${w.icon} ${w.name} · ${levelLabel(q.d)}${isRace() ? ' · ⚡ tout le monde peut répondre' : ''}</div>
       <h2 class="q-big">${esc(q.q)}</h2>
-      <div class="opts">${cur.order.map((oi, k) => { const bad = (r.wrong || []).includes(k), cls = show ? (oi === 0 ? 'good' : 'dim') : bad ? 'bad' : ''; return r.state === 'buzzed' && !bad ? `<button class="opt" data-act="pick" data-k="${k}"><span>${'ABCD'[k]}</span>${esc(q.a[oi])}</button>` : `<div class="opt ${cls}"><span>${'ABCD'[k]}</span>${esc(q.a[oi])}</div>`; }).join('')}</div>
+      <div class="opts">${cur.order.map((oi, k) => { const bad = (r.wrong || []).includes(k), el = h.elim.includes(k), cls = show ? (oi === 0 ? 'good' : 'dim') : bad ? 'bad' : el ? 'dim' : '', tag = show && pickedBy(k) ? `<em class="picked">${pickedBy(k)}</em>` : ''; return r.state === 'buzzed' && !bad && !el ? `<button class="opt" data-act="pick" data-k="${k}"><span>${'ABCD'[k]}</span>${esc(q.a[oi])}</button>` : `<div class="opt ${cls}"><span>${'ABCD'[k]}</span>${esc(q.a[oi])}${tag}</div>`; }).join('')}</div>
+      ${h.ref && !show ? `<div class="hint-box">💡 ${esc(hintRefText(q))}</div>` : ''}
+      ${r.state === 'reading' ? `<p class="hint read-hint">📖 Lisez bien la question et les réponses… les buzzers s’ouvrent à la fin du compte à rebours.</p>` : ''}
+      ${isRace() && !show && r.order && r.order.length ? `<div class="race-status">🔒 Ont répondu : ${r.order.map(ti => `${game.teams[ti].emoji} ${esc(game.teams[ti].name)}`).join(' · ')}</div>` : ''}
       ${buzzZone(r)}
-      ${r.state === 'revealed' || r.state === 'timeout' ? `<div class="answer">✅ ${esc(q.a[0])} ${refLink(q.r)}</div>` : ''}`;
+      ${show ? `<div class="answer">✅ ${esc(q.a[0])} ${refLink(q.r)}</div>` : ''}
+      ${show && r.results ? `<div class="race-res">${r.results.length ? r.results.map(x => { const t = game.teams[x.ti]; return `<span class="${x.ok ? 'ok' : 'ko'}">${t.emoji} ${esc(t.name)} : ${x.k != null ? 'ABCD'[x.k] : 'à l’oral'} ${x.ok ? `✅ ${ordLabel(x.pos)} · +${x.pts}` : '❌'}</span>`; }).join('') : '<span class="soft">Personne n’a répondu.</span>'}</div>` : ''}`;
   },
   verset(r) {
     const v = getItem('verset', r.vs[r.qi]), show = r.state === 'revealed';
-    if (r.state === 'ready') return `<div class="waiting"><div><b>Verset mystère ${r.qi + 1} / ${r.vs.length}</b>Retrouvez la référence (+50), le contexte (+30) et une application (+20).<br><br>Appuyez sur <kbd>Espace</kbd> ou « Afficher le verset »</div></div>`;
+    if (r.state === 'ready') return `<div class="waiting"><div><b>Verset mystère ${r.qi + 1} / ${r.vs.length}</b>Un verset s’affiche <b>sans sa référence</b>. Buzzez pour dire <b>où il se trouve</b> (livre et chapitre, +20), <b>dans quel contexte</b> il a été dit (+10) et <b>ce qu’il veut dire pour nous aujourd’hui</b> (+10).<br><br>Appuyez sur <kbd>Espace</kbd> ou « Afficher le verset »</div></div>`;
     return `<div class="verse">« ${esc(v.t)} »</div>${buzzZone(r)}
       ${show ? `<div class="answer">${refLink(v.r)} <span class="ref" style="color:#C9D3F0">${esc(v.ctx)}</span></div>` : ''}`;
   },
@@ -646,7 +729,7 @@ function buzzZone(r) {
   if (r.state === 'buzzed') {
     const t = game.teams[r.buzz];
     if (r.type === 'verset') return `<div class="buzzed" style="--c:${t.color}">🔔 ${t.emoji} ${esc(t.name.toUpperCase())} !<small>Référence, contexte, application : validez ce qui est trouvé</small></div><div class="judge">${VERSE_CRIT.map(c => { const k = r.buzz + '_' + c.k; return `<button class="btn ${r.crit[k] ? '' : 'green'}" data-act="vcrit" data-c="${c.k}" ${r.crit[k] ? 'disabled' : ''}>✔ ${c.name} +${c.pts}</button>`; }).join('')}<button class="btn red" data-act="judge" data-ok="0">✖ Rien de juste</button><button class="btn" data-act="reveal">Révéler</button></div>`;
-    return `<div class="buzzed" style="--c:${t.color}">🔔 ${t.emoji} ${esc(t.name.toUpperCase())} a la main !<small>${r.buzzName ? `📱 Buzz de ${esc(r.buzzName)} · ` : ''}${isSolo() ? 'Choisis ta réponse' : 'L’équipe choisit sa réponse'} : touche une réponse ci-dessus, touches <kbd>A</kbd> à <kbd>${'ABCD'[game.round.qs[game.round.qi].order.length - 1]}</kbd> ou téléphone</small></div><div class="judge"><span class="soft">Réponse donnée à voix haute :</span><button class="btn green" data-act="judge" data-ok="1">✔ Juste</button><button class="btn red" data-act="judge" data-ok="0">✖ Faux</button></div>`;
+    return `<div class="buzzed" style="--c:${t.color}">🔔 ${t.emoji} ${esc(t.name.toUpperCase())} a la main !<small>${r.buzzName ? `📱 Buzz de ${esc(r.buzzName)} · ` : ''}${isSolo() ? 'Choisis ta réponse' : 'L’équipe choisit sa réponse'} : touche une réponse ci-dessus, touches <kbd>A</kbd> à <kbd>${'ABCD'[game.round.qs[game.round.qi].order.length - 1]}</kbd> ou téléphone${isRace() ? ' — elle reste secrète jusqu’à la fin' : ''}</small></div><div class="judge">${hintBtn(r)}<span class="soft">Réponse donnée à voix haute :</span><button class="btn green" data-act="judge" data-ok="1">✔ Juste</button><button class="btn red" data-act="judge" data-ok="0">✖ Faux</button></div>`;
   }
   if (r.state === 'timeout') return `<p class="hint" style="font-size:18px">⏰ Temps écoulé ou toutes les équipes ont tenté leur chance.</p>`;
   return '';
@@ -658,7 +741,8 @@ function controls(r) {
     if (r.state === 'ready') return `<button class="btn gold big" data-act="launch">▶ ${r.type === 'quiz' ? 'Lancer la question' : 'Afficher le verset'}</button><button class="btn ghost" data-act="swap">🔀 Changer</button><span class="sp"></span><button class="btn ghost small" data-act="nextQ">Passer</button>`;
     if (r.state === 'revealed') return `<span class="sp"></span>${next}`;
     if (r.state === 'timeout') return (r.type === 'verset' ? `<button class="btn" data-act="reveal">Révéler la référence</button>` : '') + `<span class="sp"></span>${next}`;
-    return `<button class="btn ghost" data-act="reveal">Révéler la réponse</button><span class="sp"></span>`;
+    if (r.state === 'reading') return `<button class="btn" data-act="skipRead">⏩ Ouvrir les buzzers</button><span class="sp"></span>`;
+    return `<button class="btn ghost" data-act="reveal">${r.type === 'quiz' && isRace() ? '⏹ Arrêter et révéler' : 'Révéler la réponse'}</button><span class="sp"></span>`;
   }
   const ph = r.phases[r.p], isLast = r.p === r.phases.length - 1, n = game.teams.length;
   let nextLabel = 'Étape suivante ▶';
@@ -689,28 +773,30 @@ VIEWS.end = () => {
 function dailyWorld() { return WORLDS[dayIndex() % WORLDS.length]; }
 function dailyState() { if (P.daily.date !== todayKey()) P.daily = { date: todayKey(), count: 0, done: false }; return P.daily; }
 const worldOf = id => id === 'mix' ? MIX_WORLD : id.startsWith('th:') ? qthemeOf(id.slice(3)) : WORLDS.find(w => w.id === id);
+const BATTLE_HINT_GOLD = [0, 10, 20]; // aventure : 1er indice gratuit, puis 10 et 20 pièces d'or
 const starsOf = st => !st?.won ? '' : st.best >= 75 ? '★★★' : st.best >= 40 ? '★★☆' : '★☆☆';
 
 VIEWS.map = () => `
   <div class="page-head"><span class="eyebrow">Mode carrière</span><h1>🗺️ L’aventure biblique</h1><p>Traverse la Bible monde après monde. Chaque bonne réponse inflige un coup critique au boss ; chaque erreur te coûte des points de vie. Gagne de l’XP et des pièces d’or pour monter en grade.</p></div>
   <div class="field" style="margin-bottom:14px"><span class="lbl">🎂 Mon âge <small>— les questions s’adaptent</small></span><div class="chips">${AGES.map(a => `<button class="chip ${P.age === a.id ? 'on' : ''}" data-act="setAge" data-val="${a.id}">${a.icon} ${a.short}</button>`).join('')}</div></div>
   <div class="row" style="margin-bottom:18px"><button class="btn blue" data-act="battle" data-w="mix">⚡ Combat rapide</button><span class="soft">Questions mélangées de toute la Bible</span></div>
-  <div class="map">${WORLDS.map((w, i) => { const st = P.worlds[w.id], unlocked = i === 0 || P.worlds[WORLDS[i - 1].id]?.won; return `<button class="world ${st?.won ? 'won' : ''} ${unlocked ? '' : 'locked'}" data-act="battle" data-w="${w.id}" ${unlocked ? '' : 'disabled'}><span class="w-num">${unlocked ? i + 1 : '🔒'}</span><span class="w-icon">${w.icon}</span><b>${w.name}</b><small>${w.desc}</small><span class="w-boss">Boss : ${w.bossIcon} ${w.boss}</span><span class="w-stars">${starsOf(st)}</span></button>`; }).join('')}</div>
+  <div class="map">${WORLDS.map((w, i) => { const st = P.worlds[w.id], unlocked = i === 0 || st?.won || P.worlds[WORLDS[i - 1].id]?.won; return `<button class="world ${st?.won ? 'won' : ''} ${unlocked ? '' : 'locked'}" data-act="battle" data-w="${w.id}" ${unlocked ? '' : 'disabled'}><span class="w-num">${unlocked ? i + 1 : '🔒'}</span><span class="w-icon">${w.icon}</span><b>${w.name}</b><small>${w.desc}</small><span class="w-boss">Boss : ${w.bossIcon} ${w.boss}</span><span class="w-stars">${starsOf(st)}</span></button>`; }).join('')}</div>
   <h2 style="margin-top:26px">🎯 Combats par thème</h2><p class="soft">Toujours ouverts : choisis un thème et affronte son boss.</p>
-  <div class="map">${QTHEMES.map(t => `<button class="world" data-act="battle" data-w="th:${t.id}"><span class="w-icon">${t.icon}</span><b>${t.name}</b><small>${questionsOfTheme(t.id).length} questions</small><span class="w-boss">Boss : ${t.bossIcon} ${t.boss}</span></button>`).join('')}</div>`;
+  <div class="map">${QTHEMES.map(t => { const st = P.worlds['th:' + t.id]; return `<button class="world ${st?.won ? 'won' : ''}" data-act="battle" data-w="th:${t.id}"><span class="w-icon">${t.icon}</span><b>${t.name}</b><small>${esc(QTHEME_DESC[t.id] || '')} · ${questionsOfTheme(t.id).length} questions</small><span class="w-boss">Boss : ${t.bossIcon} ${t.boss}</span><span class="w-stars">${starsOf(st)}</span></button>`; }).join('')}</div>`;
 
 function startBattle(wid) {
   // Questions du monde adaptées à l'âge du joueur, complétées par les niveaux les plus proches
-  const all = wid === 'mix' ? QUESTIONS : wid.startsWith('th:') ? questionsOfTheme(wid.slice(3)) : QUESTIONS.filter(q => q.w === wid), lv = ageLevels(P.age), dist = q => Math.min(...lv.map(l => Math.abs(l - q.d)));
+  const all = (wid === 'mix' ? QUESTIONS : wid.startsWith('th:') ? questionsOfTheme(wid.slice(3)) : QUESTIONS.filter(q => q.w === wid)).filter(q => sensOk(q, P.age)), lv = ageLevels(P.age), dist = q => Math.min(...lv.map(l => Math.abs(l - q.d)));
   let pool = shuffle(all.filter(q => lv.includes(q.d)));
   if (pool.length < 10) pool = pool.concat(shuffle(all.filter(q => !lv.includes(q.d))).sort((a, b) => dist(a) - dist(b)).slice(0, 10 - pool.length));
-  battle = { w: wid, qs: pool.map(q => ({ id: q.id, order: qOrder(P.age) })), i: 0, php: 100, bhp: 100, state: 'q', chosen: null, streak: 0, good: 0, bad: 0, xp: 0, gold: 0, lost: 0, msg: '', hit: '' };
+  battle = { w: wid, qs: pool.map(q => ({ id: q.id, order: qOrder(P.age) })), hint: { n: 0, ref: false, elim: [] }, i: 0, php: 100, bhp: 100, state: 'q', chosen: null, streak: 0, good: 0, bad: 0, xp: 0, gold: 0, lost: 0, msg: '', hit: '' };
   go('battle'); armBattle();
 }
 function armBattle() { timer.set(Math.round(20 * ageOf(P.age).time), 'Temps pour répondre', () => { if (battle && battle.state === 'q') answerBattle(-1); }); timer.start(); }
 function answerBattle(k) {
   const b = battle; if (!b || b.state !== 'q') return;
   const cur = b.qs[b.i % b.qs.length], w = worldOf(b.w); timer.stop();
+  if (k >= 0 && b.hint.elim.includes(k)) return;
   const ok = k >= 0 && cur.order[k] === 0;
   b.chosen = k; b.state = 'a'; P.answered++;
   if (ok) {
@@ -726,7 +812,7 @@ function answerBattle(k) {
   saveP(); render();
 }
 function battleNext() {
-  const b = battle;
+  const b = battle; b.hint = { n: 0, ref: false, elim: [] };
   if (b.bhp <= 0 || b.php <= 0) return finishBattle(b.bhp <= 0);
   b.i++; b.state = 'q'; b.chosen = null; b.hit = ''; render(); armBattle();
 }
@@ -736,7 +822,7 @@ function finishBattle(win) {
   if (win) {
     b.xp += 50; b.gold += 25; P.wins++;
     if (b.lost === 0) P.perfect++;
-    if (b.w !== 'mix' && !b.w.startsWith('th:')) { const st = P.worlds[b.w] || {}; P.worlds[b.w] = { won: true, best: Math.max(st.best || 0, b.php) }; }
+    if (b.w !== 'mix') { const st = P.worlds[b.w] || {}; P.worlds[b.w] = { won: true, best: Math.max(st.best || 0, b.php) }; }
     SFX.fanfare(); confetti.start();
   }
   P.xp += b.xp; P.gold += b.gold; saveP();
@@ -768,7 +854,9 @@ VIEWS.battle = () => {
     <div class="card" style="display:flex;flex-direction:column;gap:16px">
       <div class="q-meta">${qw.icon} ${qw.name} · ${levelLabel(q.d)} · touches <kbd>1</kbd>–<kbd>${cur.order.length}</kbd></div>
       <h2 class="q-big" style="font-size:clamp(22px,2.6vw,32px)">${esc(q.q)}</h2>
-      <div class="opts">${cur.order.map((oi, k) => { let cls = ''; if (b.state === 'a') cls = oi === 0 ? 'good' : (k === b.chosen ? 'bad' : 'dim'); return `<button class="opt ${cls}" data-act="answer" data-k="${k}" ${b.state === 'a' ? 'disabled' : ''}><span>${k + 1}</span>${esc(q.a[oi])}</button>`; }).join('')}</div>
+      <div class="opts">${cur.order.map((oi, k) => { let cls = ''; const el = b.hint.elim.includes(k); if (b.state === 'a') cls = oi === 0 ? 'good' : (k === b.chosen ? 'bad' : 'dim'); else if (el) cls = 'dim'; return `<button class="opt ${cls}" data-act="answer" data-k="${k}" ${b.state === 'a' || el ? 'disabled' : ''}><span>${k + 1}</span>${esc(q.a[oi])}</button>`; }).join('')}</div>
+      ${b.hint.ref && b.state === 'q' ? `<div class="hint-box">💡 ${esc(hintRefText(q))}</div>` : ''}
+      ${b.state === 'q' ? (() => { const ok = hintInfo(cur, b.hint).avail, c = BATTLE_HINT_GOLD[b.hint.n] || 0; return `<div class="row"><button class="btn small ghost" data-act="battleHint" ${ok ? '' : 'disabled'}>💡 Indice ${ok ? (c ? `(🪙 ${c})` : '(gratuit)') : ''} <small>${b.hint.n}/3</small></button><span class="soft">Le 1er indice est gratuit, les suivants coûtent des pièces d’or.</span></div>`; })() : ''}
       ${b.state === 'a' ? `<div class="feedback ${b.ok ? '' : 'ko'}">${esc(b.msg)}${refLink(q.r)}</div><div class="row"><span class="sp"></span><button class="btn gold" data-act="battleNext">${b.bhp <= 0 || b.php <= 0 ? 'Voir le résultat' : 'Continuer'} ▶ <kbd>Entrée</kbd></button></div>` : ''}
     </div>
   </div>`;
@@ -908,6 +996,7 @@ function render() {
   if (typeof NET !== 'undefined') NET.sync();
 }
 function go(v) {
+  document.body.classList.remove('menu-open');
   if (view === 'battle' && v !== 'battle') battle = battle && battle.state === 'end' ? battle : null;
   const resuming = v === 'game' && view !== 'game' && game && game.round;
   timer.stop();
@@ -929,6 +1018,7 @@ const ACT = {
   teamCount: d => { const n = Number(d.n); if (draft.teams.length > n) draft.teams = draft.teams.slice(0, n); else { const free = shuffle(TEAMS.filter(t => !draft.teams.includes(t.id))); while (draft.teams.length < n && free.length) draft.teams.push(free.pop().id); } saveDraft(); render(); },
   teamShuffle: () => { draft.teams = shuffle(TEAMS.map(t => t.id)).slice(0, draft.teams.length); saveDraft(); render(); },
   draftRound: d => { const i = draft.rounds.indexOf(d.t); if (i >= 0) draft.rounds.splice(i, 1); else draft.rounds.push(d.t); if (draft.mode !== 'solo') fitTeams(); saveDraft(); render(); },
+  draftRead: d => { draft.opts.read = d.v === 'auto' ? 'auto' : Number(d.v); saveDraft(); render(); },
   draftOpt: d => { draft.opts[d.k] = !draft.opts[d.k]; saveDraft(); render(); },
   draftMax: d => { draft.max = Math.min(200, Math.max(5, draft.max + Number(d.d))); saveDraft(); render(); },
   createRoom: () => {
@@ -958,7 +1048,9 @@ const ACT = {
   judge: d => judge(d.ok === '1'),
   pick: d => pickAnswer(Number(d.k)),
   vcrit: d => { const r = game.round, c = VERSE_CRIT.find(x => x.k === d.c), k = r.buzz + '_' + c.k; if (r.crit[k]) return; r.crit[k] = true; SFX.good(); award(r.buzz, c.pts, c.k === 'ctx' ? 'ref' : c.k, `Verset mystère : ${c.name}`); },
-  reveal: () => { const r = game.round; timer.stop(); r.state = 'revealed'; render(); },
+  reveal: () => { const r = game.round; timer.stop(); if (r.type === 'quiz' && isRace() && ['reading', 'open', 'buzzed'].includes(r.state)) return revealRace(); r.state = 'revealed'; render(); },
+  skipRead: () => openBuzzers(),
+  hint: () => useHint(),
   nextQ: () => nextQ(),
   swap: () => swapItem(),
   step: d => stepPhase(Number(d.d)),
@@ -997,7 +1089,7 @@ const ACT = {
   addRound: () => openModal(`<span class="eyebrow">Manche bonus</span><h2>＋ Ajouter une manche</h2><p class="soft">Elle sera jouée après les manches prévues.</p><div class="mode-pick">${Object.entries(TYPES).map(([k, t]) => `<button data-act="pushRound" data-t="${k}"><span style="font-size:22px">${t.icon}</span><b>${t.name}</b></button>`).join('')}</div><div class="row" style="margin-top:14px"><button class="btn ghost" data-act="closeModal">Fermer</button></div>`),
   pushRound: d => { game.rounds.push(d.t); closeModal(); render(); toast(`${TYPES[d.t].icon} Manche bonus ajoutée`); },
   endGame: () => { if (confirm('Terminer la partie et afficher le podium ?')) endGame(); },
-  replay: () => { const d = { ...draft, mode: game.mode, age: game.age, name: game.name, host: game.host, cat: game.cat, diff: game.diff, time: game.time, nq: game.nq, nv: game.nv, max: game.max, opts: game.opts, teams: game.teams.map(t => t.id), rounds: game.rounds }; const old = game; game = newGame(d); game.code = old.code; game.members = old.members || {}; game.netPin = old.netPin; if (old.mode === 'solo') game.teams = old.teams.map(t => Object.assign(newEntry(t.id, t.name, t.emoji, t.color), { players: [...t.players] })); else game.teams.forEach((t, i) => { t.players = [...old.teams[i].players]; t.name = old.teams[i].name; }); go('lobby'); },
+  replay: () => { const d = { ...draft, mode: game.mode, age: game.age, name: game.name, host: game.host, cat: game.cat, qf: game.qf, plan: game.plan, ctx: game.ctx, diff: game.diff, time: game.time, nq: game.nq, nv: game.nv, max: game.max, opts: game.opts, teams: game.teams.map(t => t.id), rounds: game.rounds }; const old = game; game = newGame(d); game.code = old.code; game.members = old.members || {}; game.netPin = old.netPin; if (old.mode === 'solo') game.teams = old.teams.map(t => Object.assign(newEntry(t.id, t.name, t.emoji, t.color), { players: [...t.players] })); else game.teams.forEach((t, i) => { t.players = [...old.teams[i].players]; t.name = old.teams[i].name; }); go('lobby'); },
   exportCSV: () => {
     const rows = [['Équipe', 'Score', 'Références', 'Arguments', 'Respect', 'Buzzer', 'Joueurs']].concat([...game.teams].sort((a, b) => b.score - a.score).map(t => [t.name, t.score, t.stats.ref || 0, t.stats.arg || 0, t.stats.respect || 0, t.stats.buzz || 0, t.players.join(', ')]));
     download(`resultats-${game.name.replace(/[^\w-]+/g, '_')}.csv`, '﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n'), 'text/csv');
@@ -1012,6 +1104,13 @@ const ACT = {
   tToggle: () => timer.toggle(), tAdd: () => { timer.add(30); if (!timer.running) timer.start(); }, tReset: () => timer.reset(),
   // Solo
   battle: d => startBattle(d.w),
+  battleHint: () => {
+    const b = battle; if (!b || b.state !== 'q') return;
+    const cur = b.qs[b.i % b.qs.length], cost = BATTLE_HINT_GOLD[b.hint.n] || 0;
+    if (!hintInfo(cur, b.hint).avail) return toast('Plus d’indice pour cette question');
+    if (cost > P.gold) return toast(`Il te faut 🪙 ${cost} pièces d’or`);
+    P.gold -= cost; applyHint(cur, b.hint, []); saveP(); if (cost) toast(`💡 Indice : −🪙 ${cost}`); render();
+  },
   answer: d => answerBattle(Number(d.k)),
   battleNext: () => battleNext(),
   dotd: d => { const first = P.dotd.date !== todayKey(); P.dotd = { date: todayKey(), vote: Number(d.i) }; if (first) { P.reflections++; P.xp += 10; toast('💭 +10 XP pour ta réflexion'); checkBadges(); } saveP(); render(); },
@@ -1022,6 +1121,7 @@ const ACT = {
   },
   // Bibliothèque
   libTab: d => { libTab = d.t; render(); },
+  menu: () => document.body.classList.toggle('menu-open'),
   libQBy: d => { libQBy = d.val; render(); },
   libAge: d => { libAge = d.val; render(); },
   setAge: d => { P.age = d.val; saveP(); render(); toast(`${ageOf(d.val).icon} Questions adaptées : ${ageOf(d.val).name}`); },
@@ -1100,7 +1200,7 @@ document.addEventListener('keydown', e => {
     const li = 'abcd'.indexOf((e.key || '').toLowerCase());
     if (r.type === 'quiz' && r.state === 'buzzed' && e.key.length === 1 && li >= 0) { e.preventDefault(); pickAnswer(li); return; }
     if (buzzRound && n >= 1 && n <= Math.min(9, game.teams.length)) { e.preventDefault(); buzz(n - 1); return; }
-    if (e.code === 'Space') { e.preventDefault(); if (buzzRound && r.state === 'ready') launchQ(); else timer.toggle(); }
+    if (e.code === 'Space') { e.preventDefault(); if (buzzRound && r.state === 'ready') launchQ(); else if (buzzRound && r.state === 'reading') openBuzzers(); else timer.toggle(); }
     return;
   }
   if (view === 'lobby' && game && n >= 1 && n <= Math.min(9, game.teams.length)) {

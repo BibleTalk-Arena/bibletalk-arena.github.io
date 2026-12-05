@@ -98,37 +98,45 @@ const qthemeOf = id => QTHEMES.find(t => t.id === id);
   ['creation', 'paraboles', 2, 'Quelles fleurs sont plus belles que Salomon dans toute sa gloire ?', ['Les lis des champs', 'Les roses', 'Les tulipes', 'Les violettes'], 'Matthieu 6:28-29'],
 ].forEach((x, i) => QUESTIONS.push({ id: 'qt' + i, th0: x[0], w: x[1], d: x[2], q: x[3], a: x[4], r: x[5] }));
 
-/* ---------- Rangement automatique de toutes les questions par thème ---------- */
-(() => {
-  const WOMEN = /^(Marie|Marthe|Ruth|Esther|Sara|Rebecca|Rachel|Léa|Agar|Anne|Élisabeth|Débora|Jaël|Rahab|Myriam|Miriam|Abigaïl|Lydie|Priscille|Tabitha|Rhode|Hulda|Naomi|Ève|Loïs|Eunice|Bath-Schéba|La reine)/;
-  const WORLD_THEME = { miracles: 'miracles', paraboles: 'paraboles', femmes: 'femmes', evangiles: 'jesus', actes: 'apotres', epitres: 'apotres', prophetes: 'prophetes', sagesse: 'sagesse', rois: 'rois' };
+/* ---------- Rangement STRICT des questions par thème ----------
+   Une question n'entre dans un thème que si elle en parle vraiment :
+   thème donné à l'écriture (th0), monde dédié, ou mot-clé explicite dans la question. */
+function tagQuestions() {
+  const WOMEN = /^(Marie|Marthe|Ruth|Esther|Sara|Rebecca|Rachel|Léa|Agar|Anne|Élisabeth|Débora|Jaël|Rahab|Myriam|Miriam|Abigaïl|Lydie|Priscille|Tabitha|Rhode|Hulda|Naomi|Ève|Loïs|Eunice|La reine)\b/;
+  const WORLD_THEME = { miracles: 'miracles', paraboles: 'paraboles', femmes: 'femmes', evangiles: 'jesus', actes: 'apotres', epitres: 'apotres', prophetes: 'prophetes', sagesse: 'sagesse' };
+  // [thème, motif, où chercher : 'q' = question seule, 'qa' = question + bonne réponse]
   const RULES = [
-    ['personnages', /^(Qui|Quel(le)? (homme|femme|roi|reine|prophète|prophétesse|disciple|apôtre|juge|scribe|docteur|couple|membre|servante|marchande|fils|petit garçon|centenier)|Comment s’appel)/i],
-    ['jesus', /Jésus|Christ|Messie/],
-    ['miracles', /miracle|guéri|ressuscit|multipli|marché sur|feu du ciel|fer de hache|s’est arrêté|n’est pas morte/i],
-    ['paraboles', /parabole|semeur|talent|vierges|Samaritain|brebis|ouvriers|drachme|Béatitudes|riche insensé|maison/i],
-    ['prophetes', /prophète|prophétie|prophétesse/i],
-    ['rois', /\broi\b|\breine\b|royaume|\brois\b|palais/i],
-    ['apotres', /apôtre|disciple|\bPaul\b|\bPierre\b|Église|Pentecôte|épître|lettre/i],
-    ['lieux', /\b(Où|ville|villes|montagne|montagnes|mont|fleuve|fleuves|île|pays|jardin|désert|réservoir|route|chemin)\b/i],
-    ['nombres', /combien|quel âge/i],
-    ['animaux', /animal|animaux|lion|poisson|colombe|corbeau|ânesse|serpent|brebis|agneau|chameau|fourmi|oiseau|bélier|\bours\b|\bcoq\b|aigle|pourceaux|grenouilles|ânon|bétail/i],
-    ['objets', /arche|bâton|fronde|arc-en-ciel|manne|tabernacle|tunique|couronne|épée|toison|cordon|veau d’or|harpe|lampe|armes|temple|tables/i],
-    ['famille', /\b(fils|fille|frère|frères|sœur|mère|père|enfant|enfants|bébé|jumeau|grand-mère|parents|famille|belle-maman|épousé|mari)\b/i],
-    ['priere', /pri(e|è)|louange|\bloue|psaume|chant|exalte|danse/i],
-    ['sagesse', /proverbe|sagesse|\bsage\b|\bJob\b|Ecclésiaste|Cantique/i],
-    ['fetes', /sabbat|\bfête|Pâque|Pentecôte|septième jour|jour du repos|Tabernacles|reposé/i],
-    ['creation', /cré(é|a|ation)|premier homme|Éden|soleil|étoiles|\blune\b|les cieux|déluge|arc-en-ciel|monde/i],
+    ['personnages', /^(Qui\b|Quel(le)? (homme|femme|roi|reine|prophète|prophétesse|disciple|apôtre|juge|personnage|ange|aveugle|centenier)\b|Comment s’appel(ait|le)(nt)? (le|la|l’)? ?(homme|femme|roi|reine|prophète|disciple|frère|sœur|père|mère|fils|fille|grand-mère|mari|femme))/i, 'q'],
+    ['jesus', /\bJésus\b|\bChrist\b|\bMessie\b/, 'q'],
+    ['miracles', /miracle|guéri|ressuscit|multipli|marché sur l’eau|changé l’eau/i, 'q'],
+    ['paraboles', /parabole/i, 'q'],
+    ['prophetes', /\bprophète|prophétesse/i, 'q'],
+    ['rois', /\broi\b|\breine\b|\brois\b|royaume(?! des cieux| de Dieu)|couronné/i, 'q'],
+    ['femmes', /quelle femme|prophétesse|la reine|quelle mère|quelle sœur/i, 'q'],
+    ['apotres', /apôtre|disciple|\bÉglise\b|Pentecôte/i, 'q'],
+    ['lieux', /^(Où\b|Dans quel(le)? (ville|pays|fleuve|jardin|île|mer|désert|montagne|lieu|région)|Sur quel(le)?s? (montagne|île|mont|lac)|De quelle ville|Quelle ville|Vers quelle ville|Près de quoi)|Comment s’appel(ait|le) (la ville|le fleuve|la montagne|le jardin|la piscine)/i, 'q'],
+    ['nombres', /combien|quel âge/i, 'q'],
+    ['animaux', /animal|animaux|\blions?\b|poisson|colombe|corbeau|ânesse|serpent|brebis|agneau|chameau|fourmi|oiseau|bélier|\bours\b|\bcoq\b|aigle|pourceaux|grenouilles|ânon|bétail|sauterelles|vaches/i, 'qa'],
+    ['objets', /quel objet|bâton|fronde|tunique|couronne|veau d’or|toison|cordon|harpe|lampe|chandelier|épée|vêtement|arche de l’alliance|tables de la loi|\barche\b/i, 'qa'],
+    ['famille', /\b(frère|frères|sœur|mère|père|fils|fille|mari|grand-mère|jumeau|épous\w*|parents|belle-mère|beau-père|cousin)\b/i, 'q'],
+    ['priere', /\bpri(é|è|e)\w*|louange|\bloué|cantique|\bchant\w*|exalte|danse|psaume/i, 'q'],
+    ['sagesse', /proverbe|sagesse|\bsage\b|Ecclésiaste/i, 'q'],
+    ['fetes', /sabbat|\bfête|Pâque|Pentecôte|jour du repos|Tabernacles|Pourim/i, 'q'],
+    ['creation', /\bcréé|\bcréa|création|premier homme|première femme|Éden|déluge|arc-en-ciel|soleil|étoiles|\blune\b/i, 'q'],
+    ['anges', /\bange|archange|chérubin|séraphin/i, 'qa'],
+    ['reves', /\brêve|songe|vision/i, 'q'],
+    ['loi', /commandement|\bloi\b|tables de la loi/i, 'q'],
+    ['repas', /\bmang|nourri|\bpains?\b|repas|festin|lentilles|manne|\bmiel\b/i, 'q'],
+    ['eau', /\beaux?\b|\bmer\b|fleuve|Jourdain|\bpuits\b|piscine|pluie|déluge|tempête|\blac\b|baptis(é|er|ait|ème)/i, 'qa'],
   ];
   QUESTIONS.forEach(q => {
-    const t = new Set(q.th0 ? [q.th0] : []), txt = q.q + ' ' + q.a[0];
+    const t = new Set(q.th0 ? [q.th0] : []);
     if (WORLD_THEME[q.w]) t.add(WORLD_THEME[q.w]);
-    RULES.forEach(([id, re]) => { if (re.test(txt)) t.add(id); });
+    RULES.forEach(([id, re, where]) => { if (re.test(where === 'qa' ? q.q + ' ' + q.a[0] : q.q)) t.add(id); });
     if (WOMEN.test(q.a[0])) t.add('femmes');
-    if (!t.size) t.add('personnages');
     q.th = [...t];
   });
-})();
+}
 const questionsOfTheme = id => QUESTIONS.filter(q => q.th.includes(id));
 
 /* Catégorie de questions d'une salle : une partie de la Bible (CATS) ou un thème (« th:… ») */

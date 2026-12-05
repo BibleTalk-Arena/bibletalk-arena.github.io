@@ -1,7 +1,7 @@
 // BibleTalk Arena — fonctionnement hors connexion (actif quand l'application est servie en http/https)
-const CACHE = 'bta-v12';
+const CACHE = 'bta-v13';
 const BIBLE_CACHE = 'bta-bible'; // passages bibliques téléchargés : conservés entre les versions
-const FILES = ['./', 'index.html', 'css/style.css', 'js/data.js', 'js/refs.js', 'js/ages.js', 'js/themes.js', 'js/content2.js', 'js/session.js', 'js/app.js', 'js/bible.js', 'js/net.js', 'icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
+const FILES = ['./', 'index.html', 'css/style.css', 'js/data.js', 'js/refs.js', 'js/ages.js', 'js/themes.js', 'js/content2.js', 'js/content3.js', 'js/session.js', 'js/app.js', 'js/bible.js', 'js/net.js', 'icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
 const LIBS = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)

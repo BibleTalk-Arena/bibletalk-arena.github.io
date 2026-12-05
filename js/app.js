@@ -441,9 +441,9 @@ VIEWS.home = () => {
     <div class="hero-text">
       <span class="eyebrow">BibleTalk Arena</span>
       <h1>La foi se <em>réfléchit</em>, se <em>partage</em> et se <em>défend</em>.</h1>
-      <p>Quiz au buzzer, débats, tribunal biblique, dilemmes modernes et conseil des sages : une animation complète pour les groupes de jeunes, les JA, les camps et les semaines de prière.</p>
+      <p>Quiz au buzzer, débats, dilemmes et versets mystère pour animer votre groupe de jeunes. Choisissez une partie toute prête et c’est parti.</p>
       <div class="row" style="margin-top:18px">
-        <button class="btn gold big" data-act="go" data-v="create">👥 Créer une salle</button>
+        <button class="btn gold big" data-act="go" data-v="create">⚡ Partie de groupe</button>
         <button class="btn big" data-act="go" data-v="map">🗺️ Aventure solo</button>
         <button class="btn big ghost" data-act="joinPrompt">📱 Rejoindre une salle</button>
       </div>
@@ -468,17 +468,28 @@ VIEWS.home = () => {
       <div class="vote3">${['Oui', 'Non', 'Cela dépend'].map((l, i) => `<button class="${voted === i ? 'on' : ''}" data-act="dotd" data-i="${i}">${['✅', '❌', '🤔'][i]} ${l}</button>`).join('')}</div>
       ${voted != null ? `<div style="margin-top:14px"><p class="soft" style="margin:0 0 8px">Pas de bonne ou mauvaise réponse : voici des textes pour enrichir ta réflexion.</p>${d.refs.map(([r, n]) => `<div style="margin:4px 0">${refLink(r)} — <span class="soft">${esc(n)}</span></div>`).join('')}</div>` : ''}
     </div>
-  </div>
-
-  <h2 class="section-title">Modes de jeu</h2>
-  <div class="modes">${Object.entries(TYPES).map(([k, t]) => `<button class="mode" style="--c:${t.color}" data-act="quickMode" data-t="${k}"><div class="m-icon">${t.icon}</div><b>${t.name}</b><span>${t.desc}</span></button>`).join('')}</div>`;
+  </div>`;
 };
+
+const PRESETS = [
+  { id: 'soiree', icon: '🎉', name: 'Soirée jeunesse', desc: 'Quiz, débat et versets mystère', rounds: ['quiz', 'debat', 'verset'], nq: 8, nv: 3 },
+  { id: 'express', icon: '⚡', name: 'Quiz express', desc: '10 questions au buzzer', rounds: ['quiz'], nq: 10 },
+  { id: 'reflexion', icon: '💬', name: 'Débats & réflexion', desc: 'Débat, dilemme et conseil des sages', rounds: ['debat', 'dilemme', 'conseil'] },
+  { id: 'camp', icon: '🏕️', name: 'Grand jeu', desc: 'Les 6 manches, pour un camp ou une longue soirée', rounds: ['quiz', 'debat', 'dilemme', 'tribunal', 'conseil', 'verset'], nq: 8, nv: 3 },
+];
+const presetMinutes = p => { const g = { ...draft, nq: p.nq || draft.nq, nv: p.nv || draft.nv }; return p.rounds.reduce((s, t) => s + TYPES[t].est(g), 0); };
+const quickStartHTML = d => `<div class="card quick">
+    <h3 style="margin-top:0">⚡ Démarrage rapide <small class="soft" style="font-weight:400">— 1 clic et la salle est prête</small></h3>
+    <div class="field" style="margin-bottom:12px"><span class="lbl">🎂 Pour qui ?</span><div class="chips">${AGES.map(a => `<button class="chip ${d.age === a.id ? 'on' : ''}" data-act="draft" data-k="age" data-val="${a.id}">${a.icon} ${a.name}</button>`).join('')}</div></div>
+    <div class="presets">${PRESETS.map(p => `<button class="preset" data-act="preset" data-id="${p.id}"><span class="p-icon">${p.icon}</span><b>${p.name}</b><span class="soft">${p.desc}</span><small>${p.rounds.map(t => TYPES[t].icon).join(' ')} · ≈ ${presetMinutes(p)} min</small></button>`).join('')}</div>
+  </div>`;
 
 VIEWS.create = () => {
   const d = draft, est = d.rounds.reduce((s, t) => s + TYPES[t].est(d), 0);
   return `
   <div class="page-head"><span class="eyebrow">Multijoueur local</span><h1>⚔️ Création de salle</h1><p>Un seul écran projeté, des équipes qui buzzent au clavier ou à l’écran, et vous aux commandes. Aucune connexion Internet nécessaire.</p></div>
   ${game && game.started && !game.over ? `<div class="card resume"><span>⚠️</span><div class="soft">Une partie est en cours (<b>${esc(game.name)}</b>). Créer une nouvelle salle la remplacera.</div><span class="sp"></span><button class="btn small" data-act="go" data-v="game">Reprendre</button></div>` : ''}
+  ${quickStartHTML(d)}
   ${sessionsHTML()}
   <div class="create">
     <div class="card">
@@ -486,6 +497,7 @@ VIEWS.create = () => {
         <div class="field"><label for="f-name">Nom de la salle</label><input id="f-name" class="input" data-draft="name" value="${esc(d.name)}" maxlength="60" placeholder="Tournoi Jeunesse"></div>
         <div class="field"><label for="f-host">👤 Animateur</label><input id="f-host" class="input" data-draft="host" value="${esc(d.host)}" maxlength="40" placeholder="Votre prénom"></div>
       </div>
+      <details class="adv"${d.adv ? ' open' : ''}><summary>⚙️ Personnaliser la partie <small>— manches, âge, questions, équipes, options…</small></summary>
       <div class="field"><span class="lbl">🔥 Manches <small>— cliquez dans l’ordre souhaité</small></span>
         <div class="mode-pick">${Object.entries(TYPES).map(([k, t]) => { const i = d.rounds.indexOf(k); return `<button class="${i >= 0 ? 'on' : ''}" data-act="draftRound" data-t="${k}">${i >= 0 ? `<span class="ord">${i + 1}</span>` : ''}<span style="font-size:22px">${t.icon}</span><b>${t.name}</b><small>≈ ${t.est({ ...d })} min · 👥 max ${TEAM_MAX[k]} équipes</small></button>`; }).join('')}</div>
       </div>
@@ -513,6 +525,7 @@ VIEWS.create = () => {
         ${[['live', 'Classement en direct (les équipes se réordonnent)'], ['speed', 'Rapidité : après un buzz, les autres peuvent aussi buzzer et répondre (réponses secrètes ; points selon l’ordre des bonnes réponses : 20, 15, 10, 5)'], ['hints', 'Indices au quiz : le 1er gratuit, puis −5 et −10 points (3 maximum)'], ['cards', 'Cartes spéciales : Salomon, Paul, Esther, Daniel']].map(([k, l]) => `<button class="toggle ${d.opts[k] ? 'on' : ''}" data-act="draftOpt" data-k="${k}"><span class="sw"></span>${l}</button>`).join('')}
         <button class="toggle ${settings.sound ? 'on' : ''}" data-act="sound"><span class="sw"></span>Effets sonores</button>
       </div>
+      </details>
     </div>
     <div class="card summary">
       <span class="eyebrow">Aperçu de la partie</span>
@@ -1021,6 +1034,7 @@ const ACT = {
   draftRead: d => { draft.opts.read = d.v === 'auto' ? 'auto' : Number(d.v); saveDraft(); render(); },
   draftOpt: d => { draft.opts[d.k] = !draft.opts[d.k]; saveDraft(); render(); },
   draftMax: d => { draft.max = Math.min(200, Math.max(5, draft.max + Number(d.d))); saveDraft(); render(); },
+  preset: d => { const p = PRESETS.find(x => x.id === d.id); if (!p) return; draft.rounds = [...p.rounds]; if (p.nq) draft.nq = p.nq; if (p.nv) draft.nv = p.nv; draft.qf = emptyQF(); draft.plan = {}; draft.ctx = []; draft.name = p.name; fitTeams(true); saveDraft(); ACT.createRoom(); },
   createRoom: () => {
     if (!draft.rounds.length) return toast('Choisissez au moins une manche');
     if (game && game.started && !game.over && !confirm('Remplacer la partie en cours ?')) return;

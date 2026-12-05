@@ -220,3 +220,6 @@ document.addEventListener('input', e => {
     $$('#modal .pick-list .pick').forEach(b => { b.style.display = !v || (b.dataset.s || '').includes(v) ? '' : 'none'; });
   }
 });
+
+// Section « Personnaliser » repliable : on mémorise si elle est ouverte
+document.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('adv') && typeof draft !== 'undefined') { draft.adv = e.target.open; saveDraft(); } }, true);

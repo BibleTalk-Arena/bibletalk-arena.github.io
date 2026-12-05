@@ -9,6 +9,30 @@ const TEAMS = [
   { id: 'elie',   name: 'Élie',   emoji: '🔥', color: '#F2643A' },
   { id: 'paul',   name: 'Paul',   emoji: '⚔️', color: '#4C7DFF' },
   { id: 'david',  name: 'David',  emoji: '🐑', color: '#9B6BFF' },
+  { id: 'moise',    name: 'Moïse',    emoji: '🌊', color: '#1FA3C9' },
+  { id: 'abraham',  name: 'Abraham',  emoji: '⭐', color: '#D8A21B' },
+  { id: 'noe',      name: 'Noé',      emoji: '🌈', color: '#3FAE5A' },
+  { id: 'ruth',     name: 'Ruth',     emoji: '🫒', color: '#8FA83A' },
+  { id: 'gedeon',   name: 'Gédéon',   emoji: '🎺', color: '#C9722E' },
+  { id: 'debora',   name: 'Débora',   emoji: '🌴', color: '#2E9E8F' },
+  { id: 'samuel',   name: 'Samuel',   emoji: '📯', color: '#7A6CE0' },
+  { id: 'josue',    name: 'Josué',    emoji: '🧱', color: '#B5533C' },
+  { id: 'nehemie',  name: 'Néhémie',  emoji: '🏗️', color: '#6B8BA4' },
+  { id: 'marie',    name: 'Marie',    emoji: '🌹', color: '#D9466F' },
+  { id: 'pierre',   name: 'Pierre',   emoji: '🔑', color: '#3D6FD6' },
+  { id: 'jean',     name: 'Jean',     emoji: '🦅', color: '#5C8DF0' },
+  { id: 'lydie',    name: 'Lydie',    emoji: '💜', color: '#A055D6' },
+  { id: 'samson',   name: 'Samson',   emoji: '💪', color: '#D35400' },
+  { id: 'salomon',  name: 'Salomon',  emoji: '📜', color: '#C9A227' },
+  { id: 'caleb',    name: 'Caleb',    emoji: '⛰️', color: '#7D8C46' },
+  { id: 'timothee', name: 'Timothée', emoji: '📖', color: '#3E9BBF' },
+  { id: 'barnabe',  name: 'Barnabé',  emoji: '🤝', color: '#E08A2E' },
+  { id: 'abigail',  name: 'Abigaïl',  emoji: '🍞', color: '#C2577A' },
+  { id: 'jonas',    name: 'Jonas',    emoji: '🐋', color: '#2C88B0' },
+  { id: 'myriam',   name: 'Myriam',   emoji: '🥁', color: '#D1477A' },
+  { id: 'nathan',   name: 'Nathan',   emoji: '🗝️', color: '#8E7CC3' },
+  { id: 'priscille', name: 'Priscille', emoji: '⛺', color: '#B8860B' },
+  { id: 'etienne',  name: 'Étienne',  emoji: '🕊️', color: '#4FA3A5' },
 ];
 
 const WORLDS = [
@@ -27,16 +51,28 @@ const WORLDS = [
 ];
 const MIX_WORLD = { id: 'mix', name: 'Combat rapide', icon: '⚡', boss: 'Le Géant du Doute', bossIcon: '🌫️', desc: 'Questions de toute la Bible' };
 
+// g : 'part' = grandes parties de la Bible ; 'book' = livres et périodes
 const CATS = {
-  all:       { name: 'Toute la Bible',     worlds: WORLDS.map(w => w.id) },
-  at:        { name: 'Ancien Testament',   worlds: ['genese', 'exode', 'rois', 'prophetes', 'sagesse', 'exil'] },
-  nt:        { name: 'Nouveau Testament',  worlds: ['evangiles', 'actes', 'paraboles', 'epitres'] },
-  jesus:     { name: 'Vie de Jésus',       worlds: ['evangiles'] },
-  prophetes: { name: 'Prophètes',          worlds: ['prophetes'] },
-  actes:     { name: 'Actes & Apocalypse', worlds: ['actes'] },
-  sagesse:   { name: 'Psaumes & Sagesse',  worlds: ['sagesse'] },
-  femmes:    { name: 'Femmes de la Bible', worlds: ['femmes'] },
-  paraboles: { name: 'Paraboles & miracles', worlds: ['paraboles', 'miracles'] },
+  all:       { g: 'part', name: 'Toute la Bible',     worlds: WORLDS.map(w => w.id) },
+  at:        { g: 'part', name: 'Ancien Testament',   worlds: ['genese', 'exode', 'rois', 'prophetes', 'sagesse', 'exil'] },
+  nt:        { g: 'part', name: 'Nouveau Testament',  worlds: ['evangiles', 'actes', 'paraboles', 'epitres'] },
+  evang4:    { g: 'part', name: 'Les Évangiles',      worlds: ['evangiles', 'paraboles'] },
+  histoire:  { g: 'part', name: 'Histoire d’Israël',  worlds: ['exode', 'rois', 'exil'] },
+  pentat:    { g: 'book', name: '🌍 Genèse & Exode',    worlds: ['genese', 'exode'] },
+  genese:    { g: 'book', name: '🌍 Genèse',            worlds: ['genese'] },
+  exode:     { g: 'book', name: '🏜️ Exode & Conquête',  worlds: ['exode'] },
+  rois:      { g: 'book', name: '👑 Juges & Rois',      worlds: ['rois'] },
+  prophetes: { g: 'book', name: '🦁 Prophètes',         worlds: ['prophetes'] },
+  exil:      { g: 'book', name: '🧱 Exil & Retour',     worlds: ['exil'] },
+  sagesse:   { g: 'book', name: '🎵 Psaumes & Sagesse', worlds: ['sagesse'] },
+  jesus:     { g: 'book', name: '✝️ Vie de Jésus',      worlds: ['evangiles'] },
+  parab:     { g: 'book', name: '🌱 Paraboles de Jésus', worlds: ['paraboles'] },
+  miracles:  { g: 'book', name: '✨ Les Miracles',       worlds: ['miracles'] },
+  paraboles: { g: 'book', name: '🌱 Paraboles & miracles', worlds: ['paraboles', 'miracles'] },
+  actes:     { g: 'book', name: '🕊️ Actes & Apocalypse', worlds: ['actes'] },
+  epitres:   { g: 'book', name: '✉️ Lettres des apôtres', worlds: ['epitres'] },
+  eglise:    { g: 'book', name: '⛪ Actes & Lettres',    worlds: ['actes', 'epitres'] },
+  femmes:    { g: 'book', name: '🌸 Femmes de la Bible', worlds: ['femmes'] },
 };
 
 // [monde, difficulté 1-3, question, [bonne réponse, leurres…], référence]

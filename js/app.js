@@ -33,6 +33,7 @@ let libTab = 'debat', libAge = 'all', libQBy = 'theme';
 let customKind = 'debat';
 const defDraft = () => ({ name: 'Soirée Jeunesse', host: '', cat: 'all', diff: 'inter', time: 30, teams: ['daniel', 'esther', 'joseph', 'paul'], rounds: ['quiz', 'debat', 'tribunal', 'verset'], nq: 8, nv: 3, max: 0, maxV: 2, mode: 'team', age: 'mix', opts: { live: true, speed: true, cards: true, choose: false } });
 let draft = Object.assign(defDraft(), store.get('draft', {}));
+draft.teams = (draft.teams || []).filter(id => TEAMS.some(t => t.id === id));
 draft.opts = Object.assign(defDraft().opts, draft.opts);
 if (draft.maxV !== 2) { draft.max = 0; draft.maxV = 2; } // joueurs illimités par défaut
 // Capacité : 0 = illimitée
@@ -54,6 +55,13 @@ const TYPES = {
   verset:   { name: 'Verset mystère',    icon: '🔍', color: '#F2643A', desc: 'Retrouver la référence, le contexte et l’application.', est: g => g.nv * 2,
               crit: [] },
 };
+// Nombre maximum d'équipes selon la manche (temps de parole de chaque équipe, rôles, touches buzzer 1 à 9)
+const TEAM_MAX = { quiz: 9, verset: 9, dilemme: 8, debat: 6, conseil: 6, tribunal: 4 };
+const maxTeams = rounds => Math.min(9, ...rounds.map(r => TEAM_MAX[r] || 9));
+function fitTeams(quiet) {
+  const m = maxTeams(draft.rounds);
+  if (draft.teams.length > m) { draft.teams = draft.teams.slice(0, m); if (!quiet) toast(`👥 Équipes réduites à ${m} pour les manches choisies`); }
+}
 const VERSE_CRIT = [{ k: 'ref', name: 'Référence', pts: 50 }, { k: 'ctx', name: 'Contexte', pts: 30 }, { k: 'arg', name: 'Application', pts: 20 }];
 const PHASES = {
   debat: () => [{ k: 'intro', label: 'Question & vote d’ouverture' }, { k: 'prep', label: 'Préparation en équipe', dur: 60 }, { k: 'argue', label: 'Argumentation', dur: 60, each: true }, { k: 'vote', label: 'Vote de la salle' }, { k: 'enrich', label: 'Pour aller plus loin' }],
@@ -218,7 +226,7 @@ function newGame(d, forced = null) {
     name: d.name.trim() || 'Salle BibleTalk', host: d.host.trim(), code: String(Math.floor(100000 + Math.random() * 900000)),
     age: d.age || 'mix', cat: d.cat, diff: d.diff, time: d.time, nq: d.nq, nv: d.nv, max: d.max, opts: { ...d.opts },
     mode: d.mode === 'solo' ? 'solo' : 'team',
-    teams: d.mode === 'solo' ? [] : d.teams.map(id => { const T = TEAMS.find(t => t.id === id); return newEntry(id, T.name, T.emoji, T.color); }),
+    teams: d.mode === 'solo' ? [] : d.teams.slice(0, maxTeams(d.rounds)).map(id => { const T = TEAMS.find(t => t.id === id); return newEntry(id, T.name, T.emoji, T.color); }),
     rounds: [...d.rounds], forced, members: {}, ri: -1, round: null, used: [], undo: [], log: [], banner: '', over: false, saved: false, created: Date.now(),
   };
 }
@@ -396,11 +404,12 @@ VIEWS.create = () => {
         <div class="field"><label for="f-host">👤 Animateur</label><input id="f-host" class="input" data-draft="host" value="${esc(d.host)}" maxlength="40" placeholder="Votre prénom"></div>
       </div>
       <div class="field"><span class="lbl">🔥 Manches <small>— cliquez dans l’ordre souhaité</small></span>
-        <div class="mode-pick">${Object.entries(TYPES).map(([k, t]) => { const i = d.rounds.indexOf(k); return `<button class="${i >= 0 ? 'on' : ''}" data-act="draftRound" data-t="${k}">${i >= 0 ? `<span class="ord">${i + 1}</span>` : ''}<span style="font-size:22px">${t.icon}</span><b>${t.name}</b><small>≈ ${t.est({ ...d })} min</small></button>`; }).join('')}</div>
+        <div class="mode-pick">${Object.entries(TYPES).map(([k, t]) => { const i = d.rounds.indexOf(k); return `<button class="${i >= 0 ? 'on' : ''}" data-act="draftRound" data-t="${k}">${i >= 0 ? `<span class="ord">${i + 1}</span>` : ''}<span style="font-size:22px">${t.icon}</span><b>${t.name}</b><small>≈ ${t.est({ ...d })} min · 👥 max ${TEAM_MAX[k]} équipes</small></button>`; }).join('')}</div>
       </div>
       <div class="field"><span class="lbl">🎂 Tranche d’âge <small>— les questions, les sujets et le temps de réponse s’adaptent</small></span><div class="chips">${AGES.map(a => `<button class="chip ${d.age === a.id ? 'on' : ''}" data-act="draft" data-k="age" data-val="${a.id}">${a.icon} ${a.name}</button>`).join('')}</div><p class="soft" style="margin:8px 0 0">${esc(ageOf(d.age).desc)}</p></div>
-      <div class="field"><span class="lbl">📚 Questions — par partie de la Bible</span><div class="chips">${Object.entries(CATS).map(([k, c]) => `<button class="chip ${d.cat === k ? 'on' : ''}" data-act="draft" data-k="cat" data-val="${k}">${c.name}</button>`).join('')}</div></div>
-      <div class="field"><span class="lbl">🎯 … ou par thème</span><div class="chips">${QTHEMES.map(t => `<button class="chip ${d.cat === 'th:' + t.id ? 'on' : ''}" data-act="draft" data-k="cat" data-val="th:${t.id}">${t.icon} ${t.name} <small>${questionsOfTheme(t.id).length}</small></button>`).join('')}</div></div>
+      <div class="field"><span class="lbl">📚 Catégorie des questions</span><span class="soft sub-lbl">Par partie de la Bible</span><div class="chips">${Object.entries(CATS).filter(([, c]) => c.g === 'part').map(([k, c]) => `<button class="chip ${d.cat === k ? 'on' : ''}" data-act="draft" data-k="cat" data-val="${k}">${c.name}</button>`).join('')}</div>
+        <span class="soft sub-lbl">Par livre ou période</span><div class="chips">${Object.entries(CATS).filter(([, c]) => c.g === 'book').map(([k, c]) => `<button class="chip ${d.cat === k ? 'on' : ''}" data-act="draft" data-k="cat" data-val="${k}">${c.name}</button>`).join('')}</div>
+        <span class="soft sub-lbl">🎯 Par thème</span><div class="chips">${QTHEMES.map(t => `<button class="chip ${d.cat === 'th:' + t.id ? 'on' : ''}" data-act="draft" data-k="cat" data-val="th:${t.id}">${t.icon} ${t.name} <small>${questionsOfTheme(t.id).length}</small></button>`).join('')}</div></div>
       <div class="field"><span class="lbl">🎯 Difficulté</span><div class="chips">${[['debutant', '🟢 Débutant'], ['inter', '🟡 Intermédiaire'], ['expert', '🔴 Expert']].map(([k, l]) => `<button class="chip ${d.diff === k ? 'on' : ''}" data-act="draft" data-k="diff" data-val="${k}">${l}</button>`).join('')}</div></div>
       <div class="grid2">
         <div class="field"><span class="lbl">⏱ Temps par question</span><div class="chips">${[15, 30, 45, 60].map(s => `<button class="chip ${d.time === s ? 'on' : ''}" data-act="draft" data-k="time" data-val="${s}" data-num="1">${s} s</button>`).join('')}</div></div>
@@ -408,7 +417,9 @@ VIEWS.create = () => {
       </div>
       <div class="field"><span class="lbl">🎮 Mode de jeu</span><div class="chips"><button class="chip ${d.mode !== 'solo' ? 'on' : ''}" data-act="draft" data-k="mode" data-val="team">👥 Par équipes</button><button class="chip ${d.mode === 'solo' ? 'on' : ''}" data-act="draft" data-k="mode" data-val="solo">🙋 Individuel</button></div>
         <p class="soft" style="margin:8px 0 0">${d.mode === 'solo' ? 'Chaque joueur joue pour lui-même et a son propre score. Les joueurs rejoignent avec le QR code ou sont ajoutés à la main dans la salle.' : 'Les joueurs sont regroupés en équipes. Avec le QR code, ils sont répartis au hasard automatiquement.'}</p></div>
-      ${d.mode === 'solo' ? '' : `<div class="field"><span class="lbl">👥 Équipes <small>— de 2 à 6, chacune a sa touche buzzer</small></span><div class="chips">${TEAMS.map(t => { const i = d.teams.indexOf(t.id); return `<button class="chip team ${i >= 0 ? 'on' : ''}" style="--c:${t.color}" data-act="draftTeam" data-id="${t.id}">${t.emoji} ${t.name}${i >= 0 ? ` <kbd>${i + 1}</kbd>` : ''}</button>`; }).join('')}</div>
+      ${d.mode === 'solo' ? '' : `<div class="field"><span class="lbl">👥 Équipes <small>— ${d.teams.length} choisies · de 2 à ${maxTeams(d.rounds)} avec ces manches${(() => { const m = maxTeams(d.rounds), lim = d.rounds.filter(r => TEAM_MAX[r] === m).map(r => TYPES[r].name); return lim.length && m < 9 ? ' (limite : ' + lim.join(', ') + ')' : ''; })()}</small></span>
+        <div class="row" style="margin-bottom:8px"><span class="soft">Nombre d’équipes :</span>${Array.from({ length: maxTeams(d.rounds) - 1 }, (_, i) => i + 2).map(n => `<button class="chip ${d.teams.length === n ? 'on' : ''}" data-act="teamCount" data-n="${n}">${n}</button>`).join('')}<button class="chip" data-act="teamShuffle">🎲 Noms au hasard</button></div>
+        <div class="chips">${TEAMS.map(t => { const i = d.teams.indexOf(t.id); return `<button class="chip team ${i >= 0 ? 'on' : ''}" style="--c:${t.color}" data-act="draftTeam" data-id="${t.id}">${t.emoji} ${t.name}${i >= 0 ? ` <kbd>${i + 1}</kbd>` : ''}</button>`; }).join('')}</div>
         <button class="toggle ${d.opts.choose ? 'on' : ''}" data-act="draftOpt" data-k="choose" style="margin-top:10px"><span class="sw"></span>Laisser les joueurs choisir leur équipe (sinon : répartition au hasard via QR code)</button></div>`}
       <div class="grid2">
         <div class="field"><span class="lbl">🔍 Versets mystère</span><div class="chips">${[3, 5].map(s => `<button class="chip ${d.nv === s ? 'on' : ''}" data-act="draft" data-k="nv" data-val="${s}" data-num="1">${s} versets</button>`).join('')}</div></div>
@@ -902,10 +913,12 @@ function go(v) {
 /* ================= Actions ================= */
 const ACT = {
   go: d => go(d.v),
-  quickMode: d => { draft.rounds = [d.t]; saveDraft(); go('create'); toast(`${TYPES[d.t].icon} ${TYPES[d.t].name} sélectionné — ajoutez d’autres manches si vous le souhaitez`); },
+  quickMode: d => { draft.rounds = [d.t]; fitTeams(true); saveDraft(); go('create'); toast(`${TYPES[d.t].icon} ${TYPES[d.t].name} sélectionné — ajoutez d’autres manches si vous le souhaitez`); },
   draft: d => { draft[d.k] = d.num ? Number(d.val) : d.val; saveDraft(); render(); },
-  draftTeam: d => { const i = draft.teams.indexOf(d.id); if (i >= 0) { if (draft.teams.length <= 2) return toast('Il faut au moins 2 équipes'); draft.teams.splice(i, 1); } else draft.teams.push(d.id); saveDraft(); render(); },
-  draftRound: d => { const i = draft.rounds.indexOf(d.t); if (i >= 0) draft.rounds.splice(i, 1); else draft.rounds.push(d.t); saveDraft(); render(); },
+  draftTeam: d => { const i = draft.teams.indexOf(d.id); if (i >= 0) { if (draft.teams.length <= 2) return toast('Il faut au moins 2 équipes'); draft.teams.splice(i, 1); } else { const m = maxTeams(draft.rounds); if (draft.teams.length >= m) return toast(`Maximum ${m} équipes avec les manches choisies`); draft.teams.push(d.id); } saveDraft(); render(); },
+  teamCount: d => { const n = Number(d.n); if (draft.teams.length > n) draft.teams = draft.teams.slice(0, n); else { const free = shuffle(TEAMS.filter(t => !draft.teams.includes(t.id))); while (draft.teams.length < n && free.length) draft.teams.push(free.pop().id); } saveDraft(); render(); },
+  teamShuffle: () => { draft.teams = shuffle(TEAMS.map(t => t.id)).slice(0, draft.teams.length); saveDraft(); render(); },
+  draftRound: d => { const i = draft.rounds.indexOf(d.t); if (i >= 0) draft.rounds.splice(i, 1); else draft.rounds.push(d.t); if (draft.mode !== 'solo') fitTeams(); saveDraft(); render(); },
   draftOpt: d => { draft.opts[d.k] = !draft.opts[d.k]; saveDraft(); render(); },
   draftMax: d => { draft.max = Math.min(200, Math.max(5, draft.max + Number(d.d))); saveDraft(); render(); },
   createRoom: () => {

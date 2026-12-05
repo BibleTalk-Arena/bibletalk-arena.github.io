@@ -81,7 +81,7 @@ const BADGES = [
   { id: 'prophetes', icon: '🦁', name: 'Maître des Prophètes', desc: 'Vaincre le monde des Prophètes', test: p => p.worlds.prophetes?.won },
   { id: 'evangiles', icon: '✝️', name: 'Connaisseur des Évangiles', desc: 'Vaincre Vie de Jésus', test: p => p.worlds.evangiles?.won },
   { id: 'actes', icon: '🕊️', name: 'Témoin fidèle', desc: 'Vaincre Actes & Apocalypse', test: p => p.worlds.actes?.won },
-  { id: 'champion', icon: '🏆', name: 'Champion Biblique', desc: 'Vaincre les 6 mondes', test: p => WORLDS.every(w => p.worlds[w.id]?.won) },
+  { id: 'champion', icon: '🏆', name: 'Champion Biblique', desc: 'Vaincre tous les mondes de l’aventure', test: p => WORLDS.every(w => p.worlds[w.id]?.won) },
   { id: 'perfect', icon: '💎', name: 'Sans faute', desc: 'Gagner un combat sans perdre de PV', test: p => p.perfect >= 1 },
   { id: 'lion', icon: '🦁', name: 'Lion de Juda', desc: '10 combats remportés', test: p => p.wins >= 10 },
   { id: 'berean', icon: '🔎', name: 'Le Béréen', desc: '100 bonnes réponses', test: p => p.correct >= 100 },
